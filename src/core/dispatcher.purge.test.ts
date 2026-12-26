@@ -7,6 +7,7 @@ import { type Core, startCore } from "./index";
 import { appendOverflow, capWithOverflow, overflowFilePath, withPastedFiles } from "./overflow";
 import { type AppPaths, appPathsFor } from "./paths";
 import { catalogRefreshesSettled } from "./pi/modelRuntime";
+import { KNOWLEDGE_DB_FILE } from "./storage/knowledgeStore";
 import { KeptFilesStore } from "./tasks/keptFilesStore";
 import { seedTask } from "./tasks/seedTask";
 
@@ -69,17 +70,21 @@ it("purges every other task, every row and the first mate's transcripts past a f
  * The follow-up ask (INF-18844): a folder of the first mate's own that refused
  * removal threw out of the purge right there, so the messages still on their
  * way to the first mate, the activity feed, knowledge, the panels' files, kept
- * files and card links all stayed.
+ * files and card links all stayed. The knowledge, panels' files or kept files
+ * folder that refused did the same to the parts after it (INF-18864).
  *
  * Rule: whichever of these folders refuse removal, the purge deletes everything
  * else, then answers with what refused; once they can be removed, the next
  * purge deletes them too and answers no refusal, except a task's folder, which
  * the next start removes (`purgedFolders.ts`).
  *
- * A bounded check on a started core: every set of the six places the purge
- * removes a conversation's files from - a task's folder, each of the first
- * mate's four and the long texts - with each place in the set read-only, as a
- * changed permission leaves it.
+ * A bounded check on a started core: every set of nine places the purge
+ * removes files from - a task's folder, each of the first mate's four, the
+ * long texts, the knowledge, the panels' files and the kept working files -
+ * with each place in the set read-only, as a changed permission leaves it. The
+ * panels' compiled code and what stands beside a stuck folder are checked where
+ * they are removed (`personalExtensionsKeptFiles.test.ts`,
+ * `keptWorkingFiles.test.ts`).
  */
 
 /** A file in each place; the folder that holds it is the one made read-only. */
@@ -90,12 +95,18 @@ const PLACES = {
   "the Antigravity record": (paths) => join(paths.firstmateAntigravityDir, "seat.jsonl"),
   "the supervision record": (paths) => join(paths.supervisionSessionsDir, "seat.jsonl"),
   "a long text": (paths) => join(paths.overflowDir, "job-output-30d411a0", "output.txt"),
+  "the knowledge": (paths) => join(paths.knowledgeDir, KNOWLEDGE_DB_FILE),
+  "a panel's file": (paths) => join(paths.panelFilesDir, "rivets", "count.csv"),
+  "the kept files": (paths) => join(paths.keptFilesDir, "HUL-1", "build.log"),
 } satisfies Record<string, (paths: AppPaths) => string>;
 type Place = keyof typeof PLACES;
 const NAMES = Object.keys(PLACES) as Place[];
 const SETS = Array.from({ length: 2 ** NAMES.length }, (_, set) =>
   NAMES.filter((_, place) => set & (1 << place)),
 );
+
+/** The places whose files the app itself writes in `fill`. */
+const WRITTEN_BY_THE_APP: readonly Place[] = ["the knowledge", "the kept files"];
 
 const DIRECTION = "Count rivets by row.";
 /** A command that left the turn which ran it, saved so a restart can tell what became of it. */
@@ -133,7 +144,7 @@ describe("a purge past every set of folders that refuse removal", () => {
       title: "Photograph the footer",
       status: "cancelled",
     });
-    for (const place of NAMES) {
+    for (const place of NAMES.filter((name) => !WRITTEN_BY_THE_APP.includes(name))) {
       mkdirSync(dirname(fileOf(place)), { recursive: true });
       writeFileSync(fileOf(place), "Row 12 of the hull has 48 rivets.\n");
     }
@@ -144,8 +155,6 @@ describe("a purge past every set of folders that refuse removal", () => {
     await core.dispatch("inf:knowledge:direction:set", [
       { op: "add", text: DIRECTION, scope: "everywhere", reason: "The captain asked" },
     ]);
-    mkdirSync(join(paths.panelFilesDir, "rivets"), { recursive: true });
-    writeFileSync(join(paths.panelFilesDir, "rivets", "count.csv"), "12,48\n");
     const leftovers = join(paths.crewmatesDir, "t-hull");
     mkdirSync(leftovers, { recursive: true });
     writeFileSync(join(leftovers, "build.log"), "48 rivets\n");
@@ -172,13 +181,18 @@ describe("a purge past every set of folders that refuse removal", () => {
     "the saved command": () => core.services.settings.getFirstmateLeftCommands().length > 0,
     "the activity line": () =>
       core.services.activity.recent(100).some((line) => line.text === "Counted 48 rivets"),
-    "the direction": () => core.services.knowledge?.directions.every().includes(DIRECTION),
-    "the panel's file": () => existsSync(join(paths.panelFilesDir, "rivets", "count.csv")),
-    "the kept files": () => existsSync(join(paths.keptFilesDir, "HUL-1")),
   };
 
+  /** Read as the crew reads it: whatever reads the collection makes its file again. */
+  const directionStays = () => {
+    // A read made while the folder refused is answered the same way until the collection closes.
+    core.services.knowledge?.close();
+    return core.services.knowledge?.directions.every().includes(DIRECTION);
+  };
   const left = () => [
-    ...NAMES.filter((place) => existsSync(fileOf(place))),
+    ...NAMES.filter((place) =>
+      place === "the knowledge" ? directionStays() : existsSync(fileOf(place)),
+    ),
     ...Object.keys(REST).filter((name) => REST[name]?.()),
   ];
 
@@ -196,10 +210,10 @@ describe("a purge past every set of folders that refuse removal", () => {
         );
       for (const folder of folders) chmodSync(folder, 0o500);
       const refusal = await purge();
-      const stayed = left();
       const ended = linksEnded.mock.calls.length;
       linksEnded.mockRestore();
       for (const folder of folders) if (existsSync(folder)) chmodSync(folder, 0o700);
+      const stayed = left();
       // Before any check, so a set that fails leaves nothing for the next one.
       const again = await purge();
 
