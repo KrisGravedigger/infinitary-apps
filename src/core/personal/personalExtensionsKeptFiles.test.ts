@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -90,6 +91,67 @@ describe("PersonalExtensions and a panel's kept files", () => {
 
       await service.purge();
       expect(existsSync(root)).toBe(false);
+    } finally {
+      service.dispose();
+    }
+  });
+
+  // INF-18864: of the folders the purge removes for panels, the first that refused stopped it there
+  // and left every panel off the rail. Every set of the three, each with a second panel's beside it.
+  it("purges past every set of its folders that refuse removal, says which, and loads the panels again", async () => {
+    const h = await harness();
+    const copies = keptRoot(h);
+    const kept = keptFiles(copies);
+    const added = join(h.workspaceDir, "..", "installed-cache");
+    const roots = [copies, h.cacheRoot, added];
+    const VERSION = "0f3a9c2e5b7d1846";
+    const stuck = [
+      join(copies, "rivets"),
+      join(h.cacheRoot, "rivets", VERSION),
+      join(added, "rivets", VERSION),
+    ];
+    const plant = async () => {
+      for (const panel of ["hull", "rivets"]) {
+        await kept.keep(panel, REPORT);
+        for (const cache of [h.cacheRoot, added]) {
+          mkdirSync(join(cache, panel, VERSION), { recursive: true });
+          writeFileSync(join(cache, panel, VERSION, "panel.mjs"), "export default () => null;\n");
+        }
+      }
+    };
+    const left = () =>
+      roots.map((root) => ["hull", "rivets"].filter((panel) => existsSync(join(root, panel))));
+    const service = await PersonalExtensions.start({
+      ...h,
+      watch: false,
+      keptFiles: kept,
+      installed: { dir: join(h.workspaceDir, "..", "plugins"), cacheRoot: added, list: () => [] },
+    });
+    try {
+      h.write("clock/panel.tsx", PANEL);
+      commitAll(h.workspaceDir);
+      await service.refresh();
+      for (let set = 0; set < 2 ** stuck.length; set += 1) {
+        const refusing = stuck.filter((_, place) => set & (1 << place));
+        await plant();
+        for (const folder of refusing) chmodSync(folder, 0o500);
+        const refusals = await service.purge();
+        const stayed = left();
+        for (const folder of refusing) chmodSync(folder, 0o700);
+
+        expect(stayed).toEqual(
+          stuck.map((folder) => (refusing.includes(folder) ? ["rivets"] : [])),
+        );
+        const said = refusals.map((refusal) => (refusal as Error).message);
+        expect(stuck.filter((folder) => said.some((words) => words.includes(folder)))).toEqual(
+          refusing,
+        );
+        const version = service.snapshot().extensions[0]?.frame?.version ?? "";
+        const served = service.framePanelDir("yours", "clock", version) ?? "";
+        expect(existsSync(join(served, "panel.mjs"))).toBe(true);
+      }
+      expect(await service.purge()).toEqual([]);
+      expect(left()).toEqual([[], [], []]);
     } finally {
       service.dispose();
     }
