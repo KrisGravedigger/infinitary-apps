@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -18,7 +18,10 @@ import { scratchDir } from "../helpers/scratchDirs";
 import { ShareStandIn } from "../share-page/standIn";
 import { bodyIn } from "./frames";
 import { launchApp } from "./launch";
+import { resizeWindow } from "./layout";
+import { regionShot, windowShot } from "./pictures";
 import { showCard, shownEntry, stageAtRest } from "./stack";
+import { setThemeViaSettings } from "./theme";
 import { commandSearch, focusOn, pressWindowKey, runFromSearch } from "./windowKeys";
 
 // INF-14427's plan, part 3: Share in a card's menu and as a command, by its own key ⇧⌘S (INF-15064), opens the Share
@@ -146,15 +149,20 @@ function seedCards(userDataDir: string): void {
   }
 }
 
-/** Links of earlier cards, open at the service and kept as the app keeps them; the first was made 20 days ago. */
-async function seedOpenLinks(userDataDir: string, address: string, count: number): Promise<void> {
+/** Links of earlier cards, open at the service and kept as the app keeps them; the first was made `firstDaysAgo`. */
+async function seedOpenLinks(
+  userDataDir: string,
+  address: string,
+  count: number,
+  firstDaysAgo = 20,
+): Promise<void> {
   const db = openDatabase(userDataDir);
   try {
     const links = new CardLinkStore(db);
     const day = 86_400_000;
     const at = Date.now();
     links.keepFingerprint(base64url(newShareKey()));
-    links.firstLinkMade(at - 20 * day);
+    links.firstLinkMade(at - firstDaysAgo * day);
     for (let index = 0; index < count; index++) {
       const made = await fetch(`${address}/v1/links`, { method: "POST", body: "sealed" });
       const { id, owner, expires } = (await made.json()) as {
@@ -170,8 +178,8 @@ async function seedOpenLinks(userDataDir: string, address: string, count: number
         title: `Earlier card ${index + 1}`,
         choices: { show: [], hide: [], leaveOut: [], days: 30 },
         sharedDigest: "earlier",
-        createdAt: at - 3 * day,
-        updatedAt: at - 3 * day,
+        createdAt: at - Math.min(firstDaysAgo, 3) * day,
+        updatedAt: at - Math.min(firstDaysAgo, 3) * day,
         expiresAt: expires,
         version: 1,
         showDecision: false,
@@ -488,6 +496,50 @@ test("Create link goes past ten open links once the service says it counts none"
   }
 });
 
+// INF-18940, the captain's words "unlimited plan means there's no first-week limit either".
+test("In the first week, Create link asks the service past three open links and drops the week once it counts none", async () => {
+  test.setTimeout(3 * 60_000);
+  const service = await shareService();
+  service.standIn.openLinks = null;
+  const userDataDir = scratchDir("infinitary-card-share-week-");
+  seedCards(userDataDir);
+  await seedOpenLinks(userDataDir, service.address, 3, 2);
+  const { page, close } = await launchApp({
+    userDataDir,
+    withMockProvider: true,
+    env: { INFINITARY_SHARE_SERVICE_URL: service.address },
+  });
+  const openPanel = async (title: string) => {
+    await showCard(page, title);
+    await stageAtRest(page);
+    await openCardMenu(page);
+    await page.getByRole("menuitem", { name: m.cardShareOpen() }).click();
+    await expect(panel(page).locator("[data-share-preview]")).toBeVisible();
+  };
+  const allowance = panel(page).locator("[data-share-allowance]");
+  const month = panel(page).locator('[data-share-days] option[value="30"]');
+  try {
+    await test.step("at three of three, the fourth link is made and the first week's line goes", async () => {
+      await openPanel(DECISION);
+      await expect(allowance).toContainText(m.cardShareAllowance({ inUse: "3", links: "3" }));
+      await expect(month).toBeDisabled();
+      await panel(page).locator("[data-share-create]").click();
+      await expect(panel(page).locator("[data-share-link-url]")).toBeVisible();
+      await expect(allowance).toHaveText(m.cardShareAllowanceUnlimited({ count: 4 }));
+      await panel(page).getByRole("button", { name: m.cardShareClose(), exact: true }).click();
+    });
+
+    await test.step("the next link may last 30 days", async () => {
+      await openPanel(SCRIPTED);
+      await expect(allowance).toHaveText(m.cardShareAllowanceUnlimited({ count: 4 }));
+      await expect(month).toBeEnabled();
+    });
+  } finally {
+    await close();
+    await service.close();
+  }
+});
+
 test("Share is hidden while the service is closed and under the administrator's disableCardSharing", async () => {
   test.setTimeout(3 * 60_000);
   const service = await shareService();
@@ -554,3 +606,78 @@ test("Share is hidden while the service is closed and under the administrator's 
     await service.close();
   }
 });
+
+// Throwaway pictures of the Share panel for the change's card.
+for (const theme of ["light", "dark"] as const)
+  for (const state of ["fourth-press", "told", "free-refused"] as const)
+    test(`picture ${state} ${theme}`, async () => {
+      test.setTimeout(3 * 60_000);
+      const standIn = new ShareStandIn();
+      standIn.openLinks = null;
+      let refuse = false;
+      const server: Server = createServer((request, response) => {
+        if (refuse && request.method === "POST" && request.url === "/v1/links") {
+          request.resume();
+          request.on("end", () =>
+            response
+              .writeHead(429, { "Content-Type": "application/json" })
+              .end('{"error":"open-links"}'),
+          );
+          return;
+        }
+        if (!standIn.handle(request, response)) response.writeHead(404).end();
+      });
+      await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+      const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const userDataDir = scratchDir("infinitary-card-share-picture-");
+      seedCards(userDataDir);
+      await seedOpenLinks(userDataDir, address, state === "told" ? 4 : 3, 2);
+      if (state === "told") {
+        const db = openDatabase(userDataDir);
+        new CardLinkStore(db).countLifted(true);
+        db.close();
+      }
+      refuse = state === "free-refused";
+      const { app, page, close } = await launchApp({
+        userDataDir,
+        withMockProvider: true,
+        env: { INFINITARY_SHARE_SERVICE_URL: address },
+      });
+      try {
+        await resizeWindow(app, page, { width: 1280, height: 1500 });
+        await setThemeViaSettings(page, theme);
+        await showCard(page, DECISION);
+        await stageAtRest(page);
+        await openCardMenu(page);
+        await page.getByRole("menuitem", { name: m.cardShareOpen() }).click();
+        await expect(panel(page).locator("[data-share-preview]")).toBeVisible();
+        if (state !== "told") {
+          await panel(page).locator("[data-share-create]").click();
+          await expect(
+            panel(page).locator("[data-share-refusal], [data-share-link-url]").first(),
+          ).toBeVisible();
+        }
+        const told = await panel(page).evaluate((node) => ({
+          allowance: node.querySelector("[data-share-allowance]")?.textContent,
+          refusal: node.querySelector("[data-share-refusal]")?.textContent,
+          link: Boolean(node.querySelector("[data-share-link-url]")),
+          days: [...node.querySelectorAll("[data-share-days] option")].map(
+            (o) => `${o.textContent}${(o as HTMLOptionElement).disabled ? " (unavailable)" : ""}`,
+          ),
+        }));
+        const out = test.info().outputPath("evidence");
+        mkdirSync(out, { recursive: true });
+        writeFileSync(join(out, `${state}-${theme}.json`), JSON.stringify(told, null, 2));
+        await windowShot(page, join(out, `window-${state}-${theme}.png`));
+        // The panel's lower part, from Never sent down, holds every changed line.
+        await panel(page).locator("[data-share-allowance]").scrollIntoViewIfNeeded();
+        await regionShot(panel(page), join(out, `panel-${state}-${theme}.png`)).catch(() => {});
+        await regionShot(
+          panel(page).locator("[data-share-allowance]"),
+          join(out, `line-${state}-${theme}.png`),
+        );
+      } finally {
+        await close();
+        await new Promise((done) => server.close(done));
+      }
+    });
