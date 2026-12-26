@@ -314,6 +314,24 @@ describe("a closed task's working files kept longer", () => {
     }
   });
 
+  it("SCRATCH: what a purge leaves of a read-only folder inside a kept folder", async () => {
+    const { paths, kept, workspace, leftovers, pass, closed } = setup("forever");
+    const task = closed("one");
+    pass(CLOSED_TASK_FILES_KEPT_MS);
+    await leftovers.sweep();
+    const modules = join(keptDir(paths, task.key), "modules");
+    mkdirSync(modules, { recursive: true });
+    writeFileSync(join(modules, "rivet.js"), "48\n");
+    chmodSync(modules, 0o500);
+    const said = await kept.removeAll().then(() => "no refusal", (caught: Error) => caught.message);
+    await workspace.deletionsSettled();
+    const trash = readdirSync(paths.worktreeTrashDir, { recursive: true });
+    workspace.sweepTrash();
+    await workspace.deletionsSettled();
+    const later = readdirSync(paths.worktreeTrashDir, { recursive: true });
+    throw new Error(`SCRATCH said=${said} trash=${JSON.stringify(trash)} afterNextStartSweep=${JSON.stringify(later)}`);
+  });
+
   // docs/task-retention.md, "On a computer that runs work": Remove and a purge reach each computer
   // in reach at once, which a folder stuck on the first mate's own computer kept from them (INF-18864).
   it("go on the other computers at a Remove that one of this computer's folders refuses", async () => {
