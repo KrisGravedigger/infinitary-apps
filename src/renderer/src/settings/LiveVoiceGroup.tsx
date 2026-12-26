@@ -140,7 +140,7 @@ function whyOf(source: LiveVoiceSource, reason: LiveVoiceLock): string | undefin
     case "key-command":
       return m.settingsLiveVoiceWhyOpenaiCommand();
     case "list-region":
-      return m.settingsLiveVoiceWhyListRegion();
+      return undefined;
     case "list-limited":
       return m.settingsLiveVoiceWhyListLimited();
     case "list-unreachable":
@@ -374,7 +374,7 @@ export function LiveVoiceGroup({
       entry.state === "ready"
         ? entry.source === view.pick?.source &&
           entry.voices.some((voice) => voice.model === view.pick?.model)
-        : entry.source === view.pick?.source && !liveVoiceListUnread(entry.reason),
+        : entry.source === view.pick?.source,
     );
   const pickName =
     view.models.find((row) => row.source === view.pick?.source && row.model === view.pick?.model)
