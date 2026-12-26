@@ -55,7 +55,7 @@ export function openHomeCalls(input: {
   const keys = liveVoiceKeys({
     secrets: input.keys,
     settings: input.settings,
-    url: GEMINI_API_URL,
+    url: process.env.INFINITARY_LIVE_VOICE_GEMINI_URL ?? GEMINI_API_URL,
   });
   const accounts = (providerId: string) =>
     input.vault.list(providerId).map((account) => ({
@@ -109,7 +109,7 @@ export function openHomeCalls(input: {
           },
         }
       : {}),
-    geminiUrl: GEMINI_API_URL,
+    geminiUrl: process.env.INFINITARY_LIVE_VOICE_GEMINI_URL ?? GEMINI_API_URL,
     recordUsage: input.recordUsage,
     speech: async () => {
       speech ??= loadSpeechModel(speechModelPath(input.build));
