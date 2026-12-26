@@ -232,7 +232,7 @@ export function useCardPresentation(
       scrollers.forEach((el, i) => {
         el.scrollTop = positions[i] ?? 0;
       });
-    const target = boundedShell(natural, chrome, cap);
+    const target = boundedShell(natural, chrome, cap) - 1;
     if (held.waiting && !current.ready) {
       shell.style.height = `${boundedShell(visible || target, chrome, cap)}px`;
       shell.dataset.cardGeometry = "waiting";
