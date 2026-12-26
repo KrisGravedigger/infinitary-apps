@@ -417,7 +417,7 @@ export function LiveVoiceGroup({
               menu={
                 entry.source === "gemini" &&
                 geminiKept &&
-                (entry.state === "ready" || liveVoiceListUnread(entry.reason))
+                entry.state === "ready"
                   ? keyMenu([
                       {
                         id: "key",
@@ -483,7 +483,7 @@ export function LiveVoiceGroup({
                   })
                 ) : (
                   <span style={NOTE_STYLE}>
-                    {view.geminiLeftOut
+                    {view.geminiLeftOut && false
                       ? m.settingsLiveVoiceGeminiLeftOut({
                           names: formatList(view.geminiLeftOut.names),
                           supported: formatList(view.geminiLeftOut.supported),
