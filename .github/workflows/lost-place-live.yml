@@ -1,0 +1,71 @@
+name: lost-place-live
+
+# Temporary: the built app on both sides of a lost place, before and after one change in progress. The branch goes once it has run.
+on:
+  push:
+    branches: [tmp/check-lost-place-live]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lost-place-live
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "power cut, older place", grep: "power-cut-older-place", main: false }
+          - { name: "power cut, no place", grep: "power-cut-no-place", main: false }
+          - { name: "failed save", grep: "with the change, failed-save", main: false }
+          - { name: "failed save, older other computer", grep: "older-other-computer", main: true }
+          - { name: "main, then the change, power cut", grep: "already-stuck-power-cut", main: true }
+          - { name: "main, then the change, failed save", grep: "already-stuck-failed-save", main: true }
+    env:
+      MAIN_BEFORE: 19dbacdc60b
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 12
+      - uses: ./.github/actions/pnpm
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - uses: ./.github/actions/node-headers
+      - uses: ./.github/actions/electron-download
+      - run: pnpm install --frozen-lockfile
+        env:
+          NPM_PACKAGE_CONFIG_NODE_GYP_NODEDIR: ${{ env.INFINITARY_NODE_HEADERS }}
+      - uses: ./.github/actions/linux-desktop
+      - name: Build the change
+        run: pnpm build
+      - name: Build main from before the change
+        if: matrix.main
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/main-app" "$MAIN_BEFORE"
+          git diff --quiet "$MAIN_BEFORE" HEAD -- package.json pnpm-lock.yaml patches
+          cp -al node_modules "$RUNNER_TEMP/main-app/node_modules"
+          cd "$RUNNER_TEMP/main-app" && git log --oneline -1 && pnpm build
+          echo "LOST_PLACE_MAIN_APP=$RUNNER_TEMP/main-app" >> "$GITHUB_ENV"
+      - name: Run the live check
+        env:
+          SCREEN: 2560x1600x24
+          GREP: ${{ matrix.grep }}
+          LOST_PLACE_KEEP: ${{ runner.temp }}/lost-place
+        run: scripts/on-screen.sh pnpm exec playwright test tests/e2e/lost-place-live.spec.ts --project=desktop --no-deps --retries=0 --reporter=list --grep "$GREP"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: live-${{ strategy.job-index }}
+          path: |
+            ${{ runner.temp }}/lost-place
+            test-results
+          retention-days: 1
+          if-no-files-found: warn
