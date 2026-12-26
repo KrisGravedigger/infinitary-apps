@@ -236,6 +236,82 @@ async function shareEvents(page: Page): Promise<{ id: unknown; data: unknown }[]
     .map(({ id, data }) => ({ id, data }));
 }
 
+
+// Throwaway pictures of the Share panel for the change's card.
+for (const theme of ["light", "dark"] as const)
+  for (const state of ["fourth-press", "told", "free-refused"] as const)
+    test(`picture ${state} ${theme}`, async () => {
+      test.setTimeout(3 * 60_000);
+      const standIn = new ShareStandIn();
+      standIn.openLinks = null;
+      let refuse = false;
+      const server: Server = createServer((request, response) => {
+        if (refuse && request.method === "POST" && request.url === "/v1/links") {
+          request.resume();
+          request.on("end", () =>
+            response
+              .writeHead(429, { "Content-Type": "application/json" })
+              .end('{"error":"open-links"}'),
+          );
+          return;
+        }
+        if (!standIn.handle(request, response)) response.writeHead(404).end();
+      });
+      await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+      const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const userDataDir = scratchDir("infinitary-card-share-picture-");
+      seedCards(userDataDir);
+      await seedOpenLinks(userDataDir, address, state === "told" ? 4 : 3, 2);
+      if (state === "told") {
+        const db = openDatabase(userDataDir);
+        new CardLinkStore(db).countLifted(true);
+        db.close();
+      }
+      refuse = state === "free-refused";
+      const { app, page, close } = await launchApp({
+        userDataDir,
+        withMockProvider: true,
+        env: { INFINITARY_SHARE_SERVICE_URL: address },
+      });
+      try {
+        await resizeWindow(app, page, { width: 1280, height: 1500 });
+        await setThemeViaSettings(page, theme);
+        await showCard(page, DECISION);
+        await stageAtRest(page);
+        await openCardMenu(page);
+        await page.getByRole("menuitem", { name: m.cardShareOpen() }).click();
+        await expect(panel(page).locator("[data-share-preview]")).toBeVisible();
+        if (state !== "told") {
+          await panel(page).locator("[data-share-create]").click();
+          await expect(
+            panel(page).locator("[data-share-refusal], [data-share-link-url]").first(),
+          ).toBeVisible();
+        }
+        const told = await panel(page).evaluate((node) => ({
+          allowance: node.querySelector("[data-share-allowance]")?.textContent,
+          refusal: node.querySelector("[data-share-refusal]")?.textContent,
+          link: Boolean(node.querySelector("[data-share-link-url]")),
+          days: [...node.querySelectorAll("[data-share-days] option")].map(
+            (o) => `${o.textContent}${(o as HTMLOptionElement).disabled ? " (unavailable)" : ""}`,
+          ),
+        }));
+        const out = test.info().outputPath("evidence");
+        mkdirSync(out, { recursive: true });
+        writeFileSync(join(out, `${state}-${theme}.json`), JSON.stringify(told, null, 2));
+        await windowShot(page, join(out, `window-${state}-${theme}.png`));
+        // The panel's lower part, from Never sent down, holds every changed line.
+        await panel(page).locator("[data-share-allowance]").scrollIntoViewIfNeeded();
+        await regionShot(panel(page), join(out, `panel-${state}-${theme}.png`)).catch(() => {});
+        await regionShot(
+          panel(page).locator("[data-share-allowance]"),
+          join(out, `line-${state}-${theme}.png`),
+        );
+      } finally {
+        await close();
+        await new Promise((done) => server.close(done));
+      }
+    });
+
 test("Share opens the panel from the card's menu and the command, and Create link sends only what the panel shows", async () => {
   test.setTimeout(4 * 60_000);
   const service = await shareService();
@@ -517,12 +593,13 @@ test("In the first week, Create link asks the service past three open links and 
     await expect(panel(page).locator("[data-share-preview]")).toBeVisible();
   };
   const allowance = panel(page).locator("[data-share-allowance]");
+  // Read as the option's own property: Playwright's enabled checks follow the list's label to the list instead.
   const month = panel(page).locator('[data-share-days] option[value="30"]');
   try {
     await test.step("at three of three, the fourth link is made and the first week's line goes", async () => {
       await openPanel(DECISION);
       await expect(allowance).toContainText(m.cardShareAllowance({ inUse: "3", links: "3" }));
-      await expect(month).toBeDisabled();
+      await expect(month).toHaveJSProperty("disabled", true);
       await panel(page).locator("[data-share-create]").click();
       await expect(panel(page).locator("[data-share-link-url]")).toBeVisible();
       await expect(allowance).toHaveText(m.cardShareAllowanceUnlimited({ count: 4 }));
@@ -532,7 +609,7 @@ test("In the first week, Create link asks the service past three open links and 
     await test.step("the next link may last 30 days", async () => {
       await openPanel(SCRIPTED);
       await expect(allowance).toHaveText(m.cardShareAllowanceUnlimited({ count: 4 }));
-      await expect(month).toBeEnabled();
+      await expect(month).toHaveJSProperty("disabled", false);
     });
   } finally {
     await close();
@@ -606,78 +683,3 @@ test("Share is hidden while the service is closed and under the administrator's 
     await service.close();
   }
 });
-
-// Throwaway pictures of the Share panel for the change's card.
-for (const theme of ["light", "dark"] as const)
-  for (const state of ["fourth-press", "told", "free-refused"] as const)
-    test(`picture ${state} ${theme}`, async () => {
-      test.setTimeout(3 * 60_000);
-      const standIn = new ShareStandIn();
-      standIn.openLinks = null;
-      let refuse = false;
-      const server: Server = createServer((request, response) => {
-        if (refuse && request.method === "POST" && request.url === "/v1/links") {
-          request.resume();
-          request.on("end", () =>
-            response
-              .writeHead(429, { "Content-Type": "application/json" })
-              .end('{"error":"open-links"}'),
-          );
-          return;
-        }
-        if (!standIn.handle(request, response)) response.writeHead(404).end();
-      });
-      await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-      const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      const userDataDir = scratchDir("infinitary-card-share-picture-");
-      seedCards(userDataDir);
-      await seedOpenLinks(userDataDir, address, state === "told" ? 4 : 3, 2);
-      if (state === "told") {
-        const db = openDatabase(userDataDir);
-        new CardLinkStore(db).countLifted(true);
-        db.close();
-      }
-      refuse = state === "free-refused";
-      const { app, page, close } = await launchApp({
-        userDataDir,
-        withMockProvider: true,
-        env: { INFINITARY_SHARE_SERVICE_URL: address },
-      });
-      try {
-        await resizeWindow(app, page, { width: 1280, height: 1500 });
-        await setThemeViaSettings(page, theme);
-        await showCard(page, DECISION);
-        await stageAtRest(page);
-        await openCardMenu(page);
-        await page.getByRole("menuitem", { name: m.cardShareOpen() }).click();
-        await expect(panel(page).locator("[data-share-preview]")).toBeVisible();
-        if (state !== "told") {
-          await panel(page).locator("[data-share-create]").click();
-          await expect(
-            panel(page).locator("[data-share-refusal], [data-share-link-url]").first(),
-          ).toBeVisible();
-        }
-        const told = await panel(page).evaluate((node) => ({
-          allowance: node.querySelector("[data-share-allowance]")?.textContent,
-          refusal: node.querySelector("[data-share-refusal]")?.textContent,
-          link: Boolean(node.querySelector("[data-share-link-url]")),
-          days: [...node.querySelectorAll("[data-share-days] option")].map(
-            (o) => `${o.textContent}${(o as HTMLOptionElement).disabled ? " (unavailable)" : ""}`,
-          ),
-        }));
-        const out = test.info().outputPath("evidence");
-        mkdirSync(out, { recursive: true });
-        writeFileSync(join(out, `${state}-${theme}.json`), JSON.stringify(told, null, 2));
-        await windowShot(page, join(out, `window-${state}-${theme}.png`));
-        // The panel's lower part, from Never sent down, holds every changed line.
-        await panel(page).locator("[data-share-allowance]").scrollIntoViewIfNeeded();
-        await regionShot(panel(page), join(out, `panel-${state}-${theme}.png`)).catch(() => {});
-        await regionShot(
-          panel(page).locator("[data-share-allowance]"),
-          join(out, `line-${state}-${theme}.png`),
-        );
-      } finally {
-        await close();
-        await new Promise((done) => server.close(done));
-      }
-    });
