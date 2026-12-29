@@ -150,7 +150,7 @@ export const REVISE_REQUIRED_ACTION_TOOL_DESCRIPTION = [
  * when it reports - through this tool, or by ending with text.
  */
 export const REPORT_TOOL_DESCRIPTION = [
-  `Report verified work, findings or blockers to the first mate; a fresh conversation for this task is ${appTool("renew_conversation")}, not a report.`,
+  "Report verified work, findings or blockers to the first mate.",
   "The first mate hears only an explicit report, or your final message when a turn ends with text; ending silently reports nothing.",
   "For new outcomes, lead with the result in a few plain sentences.",
   `Not progress (${appTool("note_progress")}) or repeated reports.`,
@@ -374,7 +374,7 @@ export const START_PROGRAM_TOOL = crewmateTool({
     })),
 });
 
-export const REPORT_TOOL = crewmateTool({
+const PLAIN_REPORT_TOOL = crewmateTool({
   name: REPORT_TOOL_NAME,
   label: "Report",
   description: REPORT_TOOL_DESCRIPTION,
@@ -611,6 +611,23 @@ export const REPORT_TOOL = crewmateTool({
       ),
     })),
 });
+
+// It goes in the first sentence, which is all that report's help prints of a description.
+const RENEWING_REPORT_DESCRIPTION = REPORT_TOOL_DESCRIPTION.replace(
+  "to the first mate.",
+  `to the first mate; a fresh conversation for this task is ${appTool("renew_conversation")}, not a report.`,
+);
+
+/** A task without renew (a reader, a computer under an older home) is never sent to that verb. */
+export const REPORT_TOOL: typeof PLAIN_REPORT_TOOL = {
+  ...PLAIN_REPORT_TOOL,
+  bind: (delegate) => {
+    const bound = PLAIN_REPORT_TOOL.bind(delegate);
+    return bound && delegate.onRenewConversation
+      ? { ...bound, description: RENEWING_REPORT_DESCRIPTION }
+      : bound;
+  },
+};
 
 /** A report's files, kept as verified copies where this crewmate runs (INF-992). */
 function keepReportedFiles(paths: readonly string[], dir: string | undefined) {

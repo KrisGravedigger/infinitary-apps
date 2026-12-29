@@ -4,6 +4,7 @@ import { decode } from "@toon-format/toon";
 import { describe, expect, it } from "vitest";
 import { CREWMATE_TOOLS } from "../pi/crewmateTaskTools";
 import { validateToolArgs } from "../session/toolArgs";
+import { bindTools, type CrewmateToolDelegate } from "../session/tools";
 import {
   type AppToolConnection,
   appToolAxi,
@@ -24,14 +25,20 @@ import { parseAxiArguments, runTaskAxiCli } from "./cli";
  * word, and a command's own help an index of its verbs.
  */
 
-/** What a crewmate on commands is served: the tools as `crewmateSessionSpec` binds them. */
-const COMMAND_SPECS: readonly BridgeToolSpec[] = CREWMATE_TOOLS.filter((tool) =>
-  isBridgedAppTool(tool.name),
-).map((tool) => ({
-  name: tool.name,
-  description: tool.description,
-  parameters: tool.parameters as unknown as JsonSchema,
-}));
+function specsOf(
+  tools: readonly { name: string; description: string; parameters: unknown }[],
+): readonly BridgeToolSpec[] {
+  return tools
+    .filter((tool) => isBridgedAppTool(tool.name))
+    .map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.parameters as JsonSchema,
+    }));
+}
+
+/** Every tool a crewmate can hold, under its description as no task has narrowed it. */
+const COMMAND_SPECS = specsOf(CREWMATE_TOOLS);
 
 type Row = { flag: string; type: string; description: string };
 type VerbHelp = {
@@ -50,13 +57,13 @@ function rows(help: VerbHelp): Row[] {
   return [...(help.required ?? []), ...(help.optional ?? [])];
 }
 
-async function helpText(command: string, argv: string[]): Promise<string> {
+async function helpText(command: string, argv: string[], specs = COMMAND_SPECS): Promise<string> {
   const saved = process.exitCode;
   process.exitCode = 0;
   let out = "";
   try {
     await runTaskAxiCli(
-      appToolAxi(command, COMMAND_SPECS, "0.0.0-test", async (): Promise<AppToolConnection> => {
+      appToolAxi(command, specs, "0.0.0-test", async (): Promise<AppToolConnection> => {
         throw new Error("help must not connect");
       }),
       argv,
@@ -395,9 +402,18 @@ describe("task command help gives back what each typed tool's schema gives", () 
 
   // #547: asked for a fresh conversation, a crewmate with no prompt line for renew
   // read report's help and reported the wish to the first mate instead.
-  it("points from report's help to renew", async () => {
-    const help = await helpText("infinitary-task-axi", ["report", "--help"]);
-    expect(help).toContain("infinitary-task-axi renew");
+  it("points from report's help to renew, only in a task that holds renew", async () => {
+    const reportHelp = (delegate: CrewmateToolDelegate) =>
+      helpText(
+        "infinitary-task-axi",
+        ["report", "--help"],
+        specsOf(bindTools(CREWMATE_TOOLS, delegate)),
+      );
+    const reports: CrewmateToolDelegate = { taskId: "t1", onReport: () => "" };
+    const renews = { ...reports, onRenewConversation: () => "" };
+    expect(await reportHelp(renews)).toContain("infinitary-task-axi renew");
+    // A fenced reader and a computer under an older home hold report without renew.
+    expect(await reportHelp(reports)).not.toContain("infinitary-task-axi renew");
   });
 
   it("shows progress's plan states and the story's fields, the shapes the evaluation saw refused", async () => {
