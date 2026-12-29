@@ -279,7 +279,7 @@ it("serves the handoff to the opened conversation after a quit before its first 
   const { paths, db, workspace } = env;
   const open = vi.fn(async (_spec: SessionSpec) => after);
   const restarted = reboot({ paths, db, workspace }, open);
-  new InboxStore(db).resetInFlight();
+  new InboxStore(db).holds.resetInFlight();
   await restarted.watch.sweepInbox(Date.now() + 60_000);
 
   await vi.waitFor(() => expect(after.promptCalls).toHaveLength(1));
@@ -374,7 +374,7 @@ it("opens the fresh conversation after a quit that came while it was opening", a
   const { paths, db, workspace } = env;
   const open = vi.fn(async (_spec: SessionSpec) => after);
   const restarted = reboot({ paths, db, workspace }, open);
-  new InboxStore(db).resetInFlight();
+  new InboxStore(db).holds.resetInFlight();
   await restarted.watch.sweepInbox(Date.now() + 60_000);
 
   await vi.waitFor(() => expect(after.promptCalls).toHaveLength(1));
