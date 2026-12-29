@@ -929,8 +929,13 @@ export type CrewmateTool<N extends string = string, T extends TObject = TObject>
   /**
    * The tool bound to one crewmate's callbacks, or undefined when the
    * callbacks it needs are absent - then neither runtime serves it.
+   * `granted` names the tools bound beside it: a computer that runs work
+   * holds callbacks for tools its task's grant leaves out.
    */
-  bind: (delegate: CrewmateToolDelegate) => BoundTool<N, T> | undefined;
+  bind: (
+    delegate: CrewmateToolDelegate,
+    granted?: ReadonlySet<string>,
+  ) => BoundTool<N, T> | undefined;
 };
 
 /**
@@ -971,7 +976,8 @@ export function bindTools(
   tools: readonly CrewmateTool[],
   delegate: CrewmateToolDelegate,
 ): BoundTool[] {
-  return tools.flatMap((tool) => tool.bind(delegate) ?? []);
+  const granted = new Set(tools.map((tool) => tool.name));
+  return tools.flatMap((tool) => tool.bind(delegate, granted) ?? []);
 }
 
 /** An entry whose callbacks the caller always supplies. */

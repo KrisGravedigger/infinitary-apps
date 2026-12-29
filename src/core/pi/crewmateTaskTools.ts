@@ -47,7 +47,7 @@ import { GENERATE_IMAGE_TOOL } from "./generateImageTool";
 import { GENERATE_VIDEO_TOOL } from "./generateVideoTool";
 import { READER_USE_INTEGRATION_TOOL, readerIntegrationsToolFor } from "./integrationTools";
 import { capturePanelToolFor, LINT_PANEL_TOOL, placePanelToolFor } from "./panelTools";
-import { RENEW_CONVERSATION_TOOL } from "./renewTool";
+import { RENEW_CONVERSATION_TOOL, RENEW_CONVERSATION_TOOL_NAME } from "./renewTool";
 import { SQL_TOOL } from "./sqlTool";
 import { MARKERS_PARAM } from "./taskMarkerTools";
 import { SHORT_TITLE_DESCRIPTION, SHORT_TITLE_ROOM, TASKS_QUERY_TOOL } from "./taskTools";
@@ -621,9 +621,9 @@ const RENEWING_REPORT_DESCRIPTION = REPORT_TOOL_DESCRIPTION.replace(
 /** A task without renew (a reader, a computer under an older home) is never sent to that verb. */
 export const REPORT_TOOL: typeof PLAIN_REPORT_TOOL = {
   ...PLAIN_REPORT_TOOL,
-  bind: (delegate) => {
+  bind: (delegate, granted) => {
     const bound = PLAIN_REPORT_TOOL.bind(delegate);
-    return bound && delegate.onRenewConversation
+    return bound && delegate.onRenewConversation && granted?.has(RENEW_CONVERSATION_TOOL_NAME)
       ? { ...bound, description: RENEWING_REPORT_DESCRIPTION }
       : bound;
   },

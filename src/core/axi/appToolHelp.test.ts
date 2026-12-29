@@ -4,7 +4,7 @@ import { decode } from "@toon-format/toon";
 import { describe, expect, it } from "vitest";
 import { CREWMATE_TOOLS } from "../pi/crewmateTaskTools";
 import { validateToolArgs } from "../session/toolArgs";
-import { bindTools, type CrewmateToolDelegate } from "../session/tools";
+import { bindTools, type CrewmateTool, type CrewmateToolDelegate } from "../session/tools";
 import {
   type AppToolConnection,
   appToolAxi,
@@ -403,17 +403,20 @@ describe("task command help gives back what each typed tool's schema gives", () 
   // #547: asked for a fresh conversation, a crewmate with no prompt line for renew
   // read report's help and reported the wish to the first mate instead.
   it("points from report's help to renew, only in a task that holds renew", async () => {
-    const reportHelp = (delegate: CrewmateToolDelegate) =>
-      helpText(
-        "infinitary-task-axi",
-        ["report", "--help"],
-        specsOf(bindTools(CREWMATE_TOOLS, delegate)),
-      );
+    const reportHelp = (
+      delegate: CrewmateToolDelegate,
+      tools: readonly CrewmateTool[] = CREWMATE_TOOLS,
+    ) => helpText("infinitary-task-axi", ["report", "--help"], specsOf(bindTools(tools, delegate)));
     const reports: CrewmateToolDelegate = { taskId: "t1", onReport: () => "" };
     const renews = { ...reports, onRenewConversation: () => "" };
     expect(await reportHelp(renews)).toContain("infinitary-task-axi renew");
     // A fenced reader and a computer under an older home hold report without renew.
     expect(await reportHelp(reports)).not.toContain("infinitary-task-axi renew");
+    // A computer that runs work has the callback for a reader too, whose grant leaves the verb out.
+    const granted: readonly CrewmateTool[] = CREWMATE_TOOLS.filter(
+      (tool) => tool.name !== "renew_conversation",
+    );
+    expect(await reportHelp(renews, granted)).not.toContain("infinitary-task-axi renew");
   });
 
   it("shows progress's plan states and the story's fields, the shapes the evaluation saw refused", async () => {
