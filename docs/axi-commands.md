@@ -942,7 +942,7 @@ a refused argument and lines that must run nothing;
 the replay gate plays recorded sessions through the command tool ("The gate" in `docs/replay-harness.md`).
 `servedAppCommands.test.ts` holds the prompt lines:
 what the held verbs do,
-each held verb's call template worked out from the crewmate's own tool schemas,
+the call template of each held verb that has one, worked out from the crewmate's own tool schemas,
 progress's with its plan and its description under it,
 report's,
 tasks' and forge read's with the flag each shows,

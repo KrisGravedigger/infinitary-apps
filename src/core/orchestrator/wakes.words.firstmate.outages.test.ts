@@ -256,7 +256,7 @@ const CASES: WordsCases<FirstmateOutageWakeKind> = {
           renewals: 20,
         },
       },
-      words: `[fm-op] crewmate 2 on task ${TASK.id} "${TASK.title}" (NOTE-7) can no longer start fresh conversations: it has had 20, the most a task may. It goes on, with its conversation summarized in place. Read its record before you let it run further.`,
+      words: `[fm-op] crewmate 2 on task ${TASK.id} "${TASK.title}" (NOTE-7) can no longer start fresh conversations: it has had 20, the most a task may. It goes on in the same conversation, summarized as it usually is. Read its record before you let it run further.`,
     },
     {
       name: "two conversations brought no commit",
@@ -270,7 +270,7 @@ const CASES: WordsCases<FirstmateOutageWakeKind> = {
           renewals: 2,
         },
       },
-      words: `[fm-op] crewmate 2 on task ${TASK.id} "${TASK.title}" (NOTE-7) can no longer start fresh conversations: two conversations in a row brought no new commit. It goes on, with its conversation summarized in place. Read its record before you let it run further.`,
+      words: `[fm-op] crewmate 2 on task ${TASK.id} "${TASK.title}" (NOTE-7) can no longer start fresh conversations: two conversations in a row brought no new commit. It goes on in the same conversation, summarized as it usually is. Read its record before you let it run further.`,
     },
   ],
   "crash-held": [

@@ -65,7 +65,7 @@ export const CLAUDE_TASK_COMMAND_DESCRIPTION_LINE =
 /**
  * The prompt's lines for a session's commands: one per command whose
  * verbs it holds, saying what those verbs do, with one call template per
- * held verb (`verbCallTemplate`): its required flags and the optional ones
+ * held verb that takes a line (`verbCallTemplate`): its required flags and the optional ones
  * its entry shows, with their placeholders, those passed only when they apply
  * in brackets. A verb whose entry is `describedWhole` has its tool's
  * description whole on the line under its template; every other verb's rest is

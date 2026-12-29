@@ -1054,5 +1054,5 @@ with the same handoff or nothing new since the last one, and, on a task that del
 A new commit is one made in the task's working copy since the last fresh conversation (`newestCommitMade`), never one it inherited, checked out, pulled, merged or rebased.
 The log is judged loosely at the edges: an amend that changes nothing, a cherry-pick, a commit later reset away or a host commit in a shared workspace counts,
 and a commit made elsewhere and brought in, or by a tool that writes no HEAD log, does not.
-The first mate is told once when a limit stops them, and the crewmate goes on with in-place summaries.
+The first mate is told once when a limit stops them, and the crewmate goes on in the same conversation, summarized as it usually is.
 The limits are read from the task's timeline notes, which a long task keeps (`keptLines.ts`), and an ask the app quits under is dropped, leaving the earlier conversation.
