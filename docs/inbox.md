@@ -1039,6 +1039,7 @@ The source-side incremental reader, work-computer delivery and deterministic wor
 ## A crewmate's own fresh conversation
 
 A crewmate asks for a fresh conversation in its task with `renew_conversation` and a handoff file from its evidence folder, up to 32,000 characters (`CrewRenewals.ask`).
+The prompt gives `infinitary-task-axi renew` no line, since only a crewmate asked for a fresh conversation calls it; `infinitary-task-axi --help` lists it.
 The ask waits for the turn to end: a session with a safe stop is stopped once its running calls finish, and any other is left to end by itself, never aborted.
 It lasts for that turn alone: an end that is failed, cut, paused or interrupted drops it, as does a background command the client started meanwhile, and the earlier conversation goes on.
 While it waits, nothing is steered into the running turn: a message stays on the lane for the conversation that goes on.

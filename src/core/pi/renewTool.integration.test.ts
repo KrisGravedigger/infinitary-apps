@@ -1,5 +1,5 @@
 /**
- * The working copy's state a renewal compares (issue #547's approved plan),
+ * The working copy's state a renewal compares (issue #547),
  * against real git.
  */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -19,7 +19,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-// Intent (issue #547's approved plan): only a folder with no repository is excused
+// Intent (issue #547): only a folder with no repository is excused
 // from the commit limit, so a checkout that cannot be read must not pass for one.
 it("refuses to call a checkout it cannot read a folder with no repository", async () => {
   expect(await workingTreeDigest(root)).toBeUndefined();
@@ -33,7 +33,7 @@ it("refuses to call a checkout it cannot read a folder with no repository", asyn
 });
 
 it("sees an edit inside a new file, and leaves the crewmate's index alone", async () => {
-  // Intent (issue #547's approved plan): a crewmate that changed only a file
+  // Intent (issue #547): a crewmate that changed only a file
   // git does not track yet has done something new since its last renewal.
   await git(root, ["init", "--quiet"]);
   await writeFile(join(root, "notes.md"), "first pass");
@@ -55,7 +55,7 @@ it("sees an edit inside a new file, and leaves the crewmate's index alone", asyn
   expect(await workingTreeDigest(root)).not.toBe(edited);
 });
 
-// Intent (issue #547's approved plan): two conversations in a row with no new
+// Intent (issue #547): two conversations in a row with no new
 // commit stop renewals, so only a commit made in this copy may count.
 it("names a commit made in the copy, never one it inherited, took in or replayed", async () => {
   const main = join(root, "main");

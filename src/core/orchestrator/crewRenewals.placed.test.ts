@@ -1,6 +1,6 @@
 /**
  * A crewmate on a computer that runs work asks for a fresh conversation
- * (issue #547's approved plan): that computer has no safe stop, so the
+ * (issue #547): that computer has no safe stop, so the
  * renewal waits for the turn's own end, and a message sent meanwhile waits
  * with it.
  */

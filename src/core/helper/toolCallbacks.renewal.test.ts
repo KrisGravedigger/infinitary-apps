@@ -1,7 +1,7 @@
 /**
  * A computer that runs work offers a fresh conversation only to a home that
  * can answer it (issue #547, "Option to continue in a fresh conversation
- * instead of summarizing", and its approved plan): an older home has no
+ * instead of summarizing"): an older home has no
  * handler, so its crewmate there gets no tool.
  */
 import { expect, it } from "vitest";

@@ -58,6 +58,11 @@ export type AppToolVerbDef = {
    * it has no call template there; its help is served as every verb's is.
    */
   readonly namedInPrompt?: true;
+  /**
+   * Only a crewmate asked for it calls it, so the prompt spends no words on it: no call template
+   * and no clause in its command's description, and the command's help lists it.
+   */
+  readonly unlisted?: true;
   /** Its answer is prose with quoted markup, printed as written: an encoded string would escape it. */
   readonly answersProse?: true;
   /**
@@ -99,7 +104,7 @@ export const APP_TOOL_COMMANDS = [
         verb: "renew",
         tool: "renew_conversation",
         does: "continue in a fresh conversation",
-        shows: ["handoff"],
+        unlisted: true,
       },
       {
         verb: "followup",
@@ -332,7 +337,7 @@ const BY_COMMAND_VERB = new Map<string, string>(
  */
 export function appCommandDescription(def: AppToolCommandDef, verbs: readonly string[]): string {
   const entries: readonly AppToolVerbDef[] = def.verbs;
-  const described = entries.filter((entry) => !entry.namedInPrompt);
+  const described = entries.filter((entry) => !entry.namedInPrompt && !entry.unlisted);
   const held = described.filter((entry) => verbs.includes(entry.verb));
   if (held.length === described.length) return def.description;
   const clauses = held.map((entry) => entry.does);

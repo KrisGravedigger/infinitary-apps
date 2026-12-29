@@ -618,7 +618,7 @@ hands the bridged ones to the shell as `appCommands` (granted by `homeShell` her
 which binds them from the spec's names with `appCommands: true`),
 and adds one prompt line per command whose verbs it holds,
 saying what those verbs do,
-with one call template beneath it for each held verb:
+with one call template beneath it for each held verb that the prompt neither names elsewhere nor leaves to the command's help (`renew`, which only a crewmate asked for it calls):
 the command,
 the verb and each required flag with a placeholder,
 a text in double quotes,

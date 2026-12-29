@@ -591,7 +591,7 @@ describe("CrewSupervisor personal workspace (Step 4)", () => {
     );
   });
 
-  // Issue #547's approved plan: a fresh conversation follows the turn's end,
+  // Issue #547: a fresh conversation follows the turn's end,
   // an ongoing task's too, whose turn ends on its commit.
   it("opens an ongoing task's fresh conversation once its commit is done", async () => {
     const crewmate = fakeCrewmate({ resume: { backend: "pi", sessionFile: "/tmp/s1.jsonl" } });

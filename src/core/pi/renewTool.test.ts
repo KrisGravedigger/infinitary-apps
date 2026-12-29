@@ -1,7 +1,6 @@
 /**
  * What the handoff file a crewmate renews from must be (issue #547, "Option
- * to continue in a fresh conversation instead of summarizing", and its
- * approved plan): a UTF-8 file inside the task's evidence folder, whole and
+ * to continue in a fresh conversation instead of summarizing"): a UTF-8 file inside the task's evidence folder, whole and
  * within the limit.
  */
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";

@@ -1,9 +1,8 @@
 /**
  * A crewmate asks for a fresh conversation in the same task that starts from
  * the handoff it wrote (issue #547, "Option to continue in a fresh
- * conversation instead of summarizing"), with the limits of its approved
- * plan. Each case drives a real CrewSupervisor through the crew harness
- * (tests/helpers/crewHarness.ts).
+ * conversation instead of summarizing"). Each case drives a real
+ * CrewSupervisor through the crew harness (tests/helpers/crewHarness.ts).
  */
 import { dirname } from "node:path";
 import type { RenewalAsk } from "@shared/workTools";
@@ -143,7 +142,7 @@ it("refuses the same handoff again, and a new one with nothing new done", async 
   expect(await next("## Next action\nSomething else.")).toContain("nothing new");
 });
 
-// Intent (issue #547's approved plan): a renewal is refused where nothing moved,
+// Intent (issue #547): a renewal is refused where nothing moved,
 // and a long history folded between two asks is no move.
 it("counts no plan move when folding only changed when a step was noted", async () => {
   const { first, fresh, taskId, ask, specs, tasks } = await started();
@@ -218,7 +217,7 @@ it("refuses while the task switches effort", async () => {
   expect(await ask(HANDOFF)).toContain("switching model or account");
 });
 
-// Intent for the cases below (issue #547's approved plan): the waiting
+// Intent for the cases below (issue #547): the waiting
 // messages reach the conversation that goes on, and what the task holds,
 // its card, registered stops and background programs, survives.
 
@@ -255,7 +254,7 @@ it("drops the ask with an interrupted turn, keeping its report and the words sen
   expect(sessionSpecs).toHaveLength(1);
 });
 
-// Intent (issue #547's approved plan): an ask serves the turn that made it, and
+// Intent (issue #547): an ask serves the turn that made it, and
 // no other.
 it("refuses an ask whose call was already cancelled", async () => {
   const { specs, sessionSpecs } = await started();
@@ -265,7 +264,7 @@ it("refuses an ask whose call was already cancelled", async () => {
   expect(sessionSpecs).toHaveLength(1);
 });
 
-// Intent (issue #547's approved plan): the handoff reaches the fresh
+// Intent (issue #547): the handoff reaches the fresh
 // conversation even when the app quits after it opened and before its first turn.
 it("serves the handoff to the opened conversation after a quit before its first turn", async () => {
   const env = await started();
@@ -290,7 +289,7 @@ it("serves the handoff to the opened conversation after a quit before its first 
   expect(tasks.timeline(taskId).filter((event) => event.data?.renewal)).toHaveLength(1);
 });
 
-// Intent (issue #547's approved plan): a card reply is work that moved, however
+// Intent (issue #547): a card reply is work that moved, however
 // long the history since.
 it("counts a card reply as movement after folding the history", async () => {
   const { first, fresh, taskId, ask, specs, tasks } = await started();
@@ -384,7 +383,7 @@ it("opens the fresh conversation after a quit that came while it was opening", a
   expect(opened?.turns === "rolling" && opened.record.resume).toBeUndefined();
 });
 
-// Intent (issue #547's approved plan): the fresh conversation goes on by itself
+// Intent (issue #547): the fresh conversation goes on by itself
 // when the provider fails its first turn, without repeating a handoff it read.
 it.each([
   ["read", true],

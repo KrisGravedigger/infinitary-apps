@@ -10,3 +10,4 @@ What changed for the first mate:
 
 Home: the wake's words in `outageWakes.ts`.
 The crewmate's `renew_conversation` tool is not served to the first mate, and the core is unchanged, so the first mate's fixed context does not grow.
+A crewmate's prompt gives its command, `infinitary-task-axi renew`, no line either; the command's help lists it.
