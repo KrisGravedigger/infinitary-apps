@@ -145,14 +145,15 @@ export const REVISE_REQUIRED_ACTION_TOOL_DESCRIPTION = [
   "A different action is a cancellation plus a new declaration, never a correction.",
 ].join(" ");
 
-const REPORT_OPENING = "Report verified work, findings or blockers to the first mate";
+// It goes in the first sentence, which is all that report's help prints of a description.
+const RENEW_POINTER = `; a fresh conversation for this task is ${appTool("renew_conversation")}, not a report`;
 
 /**
  * The explicit report (interaction P0, WI-1): a turn reaches Firstmate only
  * when it reports - through this tool, or by ending with text.
  */
 export const REPORT_TOOL_DESCRIPTION = [
-  `${REPORT_OPENING}.`,
+  `Report verified work, findings or blockers to the first mate${RENEW_POINTER}.`,
   "The first mate hears only an explicit report, or your final message when a turn ends with text; ending silently reports nothing.",
   "For new outcomes, lead with the result in a few plain sentences.",
   `Not progress (${appTool("note_progress")}) or repeated reports.`,
@@ -376,7 +377,7 @@ export const START_PROGRAM_TOOL = crewmateTool({
     })),
 });
 
-const PLAIN_REPORT_TOOL = crewmateTool({
+const SPEC_REPORT_TOOL = crewmateTool({
   name: REPORT_TOOL_NAME,
   label: "Report",
   description: REPORT_TOOL_DESCRIPTION,
@@ -614,20 +615,14 @@ const PLAIN_REPORT_TOOL = crewmateTool({
     })),
 });
 
-// It goes in the first sentence, which is all that report's help prints of a description.
-const RENEWING_REPORT_DESCRIPTION = REPORT_TOOL_DESCRIPTION.replace(
-  `${REPORT_OPENING}.`,
-  `${REPORT_OPENING}; a fresh conversation for this task is ${appTool("renew_conversation")}, not a report.`,
-);
-
 /** A task without renew (a reader, a computer under an older home) is never sent to that verb. */
-export const REPORT_TOOL: typeof PLAIN_REPORT_TOOL = {
-  ...PLAIN_REPORT_TOOL,
+export const REPORT_TOOL: typeof SPEC_REPORT_TOOL = {
+  ...SPEC_REPORT_TOOL,
   bind: (delegate, granted) => {
-    const bound = PLAIN_REPORT_TOOL.bind(delegate);
-    return bound && delegate.onRenewConversation && granted?.has(RENEW_CONVERSATION_TOOL_NAME)
-      ? { ...bound, description: RENEWING_REPORT_DESCRIPTION }
-      : bound;
+    const bound = SPEC_REPORT_TOOL.bind(delegate);
+    if (!bound || (delegate.onRenewConversation && granted?.has(RENEW_CONVERSATION_TOOL_NAME)))
+      return bound;
+    return { ...bound, description: bound.description.replace(RENEW_POINTER, "") };
   },
 };
 
