@@ -150,7 +150,7 @@ export const REVISE_REQUIRED_ACTION_TOOL_DESCRIPTION = [
  * when it reports - through this tool, or by ending with text.
  */
 export const REPORT_TOOL_DESCRIPTION = [
-  "Report verified work, findings or blockers to the first mate.",
+  `Report verified work, findings or blockers to the first mate; a fresh conversation for this task is ${appTool("renew_conversation")}, not a report.`,
   "The first mate hears only an explicit report, or your final message when a turn ends with text; ending silently reports nothing.",
   "For new outcomes, lead with the result in a few plain sentences.",
   `Not progress (${appTool("note_progress")}) or repeated reports.`,

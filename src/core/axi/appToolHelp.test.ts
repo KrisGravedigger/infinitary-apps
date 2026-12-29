@@ -393,6 +393,13 @@ describe("task command help gives back what each typed tool's schema gives", () 
     expect(jsonFlags).toBeGreaterThan(60);
   });
 
+  // #547: asked for a fresh conversation, a crewmate with no prompt line for renew
+  // read report's help and reported the wish to the first mate instead.
+  it("points from report's help to renew", async () => {
+    const help = await helpText("infinitary-task-axi", ["report", "--help"]);
+    expect(help).toContain("infinitary-task-axi renew");
+  });
+
   it("shows progress's plan states and the story's fields, the shapes the evaluation saw refused", async () => {
     const progress = decode(
       await helpText("infinitary-task-axi", ["progress", "--help"]),
