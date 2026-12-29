@@ -931,8 +931,10 @@ export type CrewmateTool<N extends string = string, T extends TObject = TObject>
   /**
    * The tool bound to one crewmate's callbacks, or undefined when the
    * callbacks it needs are absent - then neither runtime serves it.
-   * `granted` names the tools bound beside it: a computer that runs work
-   * holds callbacks for tools its task's grant leaves out.
+   * `granted` names the list being bound, before any entry drops out for a
+   * missing callback, so a name in it does not show that tool is served. A
+   * tool that points at another checks that one's callback and its name: a
+   * computer that runs work holds callbacks for tools its grant leaves out.
    */
   bind: (
     delegate: CrewmateToolDelegate,
