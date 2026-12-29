@@ -145,12 +145,14 @@ export const REVISE_REQUIRED_ACTION_TOOL_DESCRIPTION = [
   "A different action is a cancellation plus a new declaration, never a correction.",
 ].join(" ");
 
+const REPORT_OPENING = "Report verified work, findings or blockers to the first mate";
+
 /**
  * The explicit report (interaction P0, WI-1): a turn reaches Firstmate only
  * when it reports - through this tool, or by ending with text.
  */
 export const REPORT_TOOL_DESCRIPTION = [
-  "Report verified work, findings or blockers to the first mate.",
+  `${REPORT_OPENING}.`,
   "The first mate hears only an explicit report, or your final message when a turn ends with text; ending silently reports nothing.",
   "For new outcomes, lead with the result in a few plain sentences.",
   `Not progress (${appTool("note_progress")}) or repeated reports.`,
@@ -614,8 +616,8 @@ const PLAIN_REPORT_TOOL = crewmateTool({
 
 // It goes in the first sentence, which is all that report's help prints of a description.
 const RENEWING_REPORT_DESCRIPTION = REPORT_TOOL_DESCRIPTION.replace(
-  "to the first mate.",
-  `to the first mate; a fresh conversation for this task is ${appTool("renew_conversation")}, not a report.`,
+  `${REPORT_OPENING}.`,
+  `${REPORT_OPENING}; a fresh conversation for this task is ${appTool("renew_conversation")}, not a report.`,
 );
 
 /** A task without renew (a reader, a computer under an older home) is never sent to that verb. */
