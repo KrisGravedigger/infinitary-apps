@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { CrewMemoryEvent } from "@shared/load";
 import {
@@ -66,6 +66,8 @@ export const CREW_EVENTS_MAX = 200;
 
 export type CrewFiles = {
   read: (path: string) => string | undefined;
+  /** Whether no file is there at all; false where one is and only reading it fails. */
+  absent: (path: string) => boolean;
   /** The folder names directly inside `path`; empty when it cannot be read. */
   folders: (path: string) => string[];
 };
@@ -76,6 +78,14 @@ const localFiles: CrewFiles = {
       return readFileSync(path, "utf8");
     } catch {
       return undefined;
+    }
+  },
+  absent: (path) => {
+    try {
+      statSync(path);
+      return false;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ENOENT";
     }
   },
   folders: (path) => {
@@ -217,17 +227,19 @@ export class CrewMemory {
       if (!name.endsWith(".slice")) continue;
       const folder = join(groups.crewFolder, name);
       const before = this.slices.get(name);
-      const pressure = read(join(folder, "memory.pressure"));
+      const pressureFile = join(folder, "memory.pressure");
+      const pressure = read(pressureFile);
       const look: TaskLook = {
         kills: memoryEvent(read(join(folder, "memory.events")), "oom_kill"),
         memory: wholeNumber(read(join(folder, "memory.current"))),
         at: now,
         rereadLooks: 0,
       };
-      let held: boolean;
+      let held = false;
       // When the hold this look shows began, which the quiet before it is measured to.
       let heldSince = now;
-      if (pressure === undefined) {
+      // Only a kernel without the file gets the second sign: a read that fails says nothing.
+      if (pressure === undefined && this.files.absent(pressureFile)) {
         const stat = read(join(folder, "memory.stat"));
         if (stat !== undefined) look.reread = memoryEvent(stat, "workingset_refault_file");
         const perSecond =
@@ -240,7 +252,7 @@ export class CrewMemory {
           heldSince = look.rereadSince;
         }
         held = look.rereadLooks >= HELD_REREAD_MIN_LOOKS;
-      } else {
+      } else if (pressure !== undefined) {
         look.stalled = stalledUs(pressure);
         held = crewHeld && look.stalled - (before?.stalled ?? look.stalled) >= HELD_STALL_US;
       }

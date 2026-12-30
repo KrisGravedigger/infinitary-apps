@@ -1,4 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { type CrewGroups, type CrewProgram, resetCrewGroups, startCrewGroups } from "../crewGroups";
 import { CrewMemory, HELD_QUIET_MS, oomdStoppedUnits } from "./crewMemory";
 import { startCrewWatch } from "./crewWatch";
@@ -34,6 +37,7 @@ function watch(programs: CrewProgram[], oomd: string[] = []) {
   const memory = new CrewMemory({
     files: {
       read: (path) => files.get(path),
+      absent: (path) => !files.has(path),
       folders: (path) =>
         path === CREW
           ? [
@@ -285,12 +289,15 @@ describe("the crew's memory watch", () => {
     const lab = watch(programs);
     const refaulted = new Map(owners.map((owner) => [owner, 0]));
     let high = 0;
-    /** `unread` names a file this look cannot read, the crew's `memory.events` or a task's `memory.stat`. */
+    /**
+     * `unread` names a file this look cannot read, the crew's `memory.events` or a task's `memory.stat`.
+     * "no new high" leaves the crew's `high` count where the last look read it.
+     */
     const look = async (
       reread: Record<string, number> = {},
-      unread?: "crew events" | "task stat",
+      unread?: "crew events" | "task stat" | "no new high",
     ) => {
-      high += 1000;
+      if (unread !== "no new high") high += 1000;
       lab.files.set(`${CREW}/memory.events`, events(high));
       if (unread === "crew events") lab.files.delete(`${CREW}/memory.events`);
       for (const { owner, unit } of programs) {
@@ -380,6 +387,58 @@ describe("the crew's memory watch", () => {
       expect(kept).toHaveLength(told);
     },
   );
+
+  it("needs new high events and fast rereads in the same looks, neither alone", async () => {
+    const { look, kept } = crew(["fxeither"], false);
+    await look();
+    // The crew is held, but this task reads nothing again.
+    for (let i = 0; i < 5; i++) await look();
+    // It reads its files again, but the crew counts nothing new.
+    for (let i = 0; i < 5; i++) await look({ fxeither: PER_LOOK }, "no new high");
+    // Both, but never three looks in a row.
+    for (let i = 0; i < 3; i++) {
+      await look({ fxeither: PER_LOOK });
+      await look({ fxeither: PER_LOOK });
+      await look({ fxeither: PER_LOOK }, "no new high");
+    }
+    expect(kept).toEqual([]);
+  });
+
+  // #3106: only a `memory.pressure` that does not exist lets rereads speak; where the file is
+  // there but a read of it fails, nothing changes. Real files, so the error codes are the system's:
+  // a folder in the file's place reads as EISDIR.
+  it.each([
+    { pressureFile: "absent", told: 1 },
+    { pressureFile: "there but unreadable", told: 0 },
+  ])("with memory.pressure $pressureFile, tells $told held tasks from rereads", async (row) => {
+    const crewFolder = mkdtempSync(join(tmpdir(), "infinitary-crew-memory-"));
+    onTestFinished(() => rmSync(crewFolder, { recursive: true, force: true }));
+    const unit = "infinitary-task-fxdisk-a1b2c3d4";
+    const task = join(crewFolder, "infinitary-crew-fxdisk.slice");
+    const scope = join(task, `${unit}.scope`);
+    mkdirSync(scope, { recursive: true });
+    if (row.pressureFile !== "absent") mkdirSync(join(task, "memory.pressure"));
+    const clock = { now: 1_000_000 };
+    const kept: unknown[] = [];
+    const memory = new CrewMemory({
+      now: () => clock.now,
+      programs: () => [{ owner: "fxdisk", program: "fxdisk check", unit, started: 0 }],
+      forget: () => {},
+      groups: () => ({ ...groups, crewFolder }),
+      refresh: () => {},
+      oomdStopped: async () => [],
+      onEvent: (event) => kept.push(event),
+    });
+    for (let i = 0; i < 5; i++) {
+      writeFileSync(join(crewFolder, "memory.events"), events(1000 * (i + 1)));
+      writeFileSync(join(task, "memory.events"), events(0));
+      writeFileSync(join(task, "memory.stat"), stat(PER_LOOK * i));
+      writeFileSync(join(scope, "memory.events"), events(0));
+      await memory.look();
+      clock.now += 5_000;
+    }
+    expect(kept).toHaveLength(row.told);
+  });
 
   it("reads the units systemd-oomd stopped from the person's journal", () => {
     // `journalctl --user --output=json MESSAGE_ID=…` from the VM, fields trimmed.
