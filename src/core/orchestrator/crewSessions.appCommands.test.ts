@@ -14,8 +14,8 @@ import { fakeBinding } from "../../../tests/helpers/fakeSession";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import {
   APP_TOOL_COMMANDS,
-  appCommandDescription,
   type AppToolVerbDef,
+  appCommandDescription,
   isBridgedAppTool,
 } from "../axi/appToolRegistry";
 import { DISTINCTIVE_BRIDGED_APP_TOOLS } from "../axi/appToolWords";

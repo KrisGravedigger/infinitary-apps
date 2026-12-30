@@ -411,7 +411,7 @@ it.each([
   expect(inbox.allFor(taskId)).toEqual([]);
 });
 
-// Main's rule for an answer task (docs/task-capture.md, "How a message ends"): a question
+// The rule for an answer task (docs/task-capture.md, "How a message ends"): a question
 // its crewmate read holds the task while that crewmate still works on it.
 it("keeps a question it read open while the fresh conversation works on it", async () => {
   const { first, fresh, taskId, ask, inbox } = await started();
