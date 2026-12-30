@@ -21,7 +21,7 @@ import {
   tick,
 } from "../../../tests/helpers/crewHarness";
 import type { SessionSpec } from "../session/session";
-import { FIRSTMATE_RECIPIENT, InboxStore } from "../storage/inboxStore";
+import { FIRSTMATE_RECIPIENT, FROM_FIRSTMATE, InboxStore } from "../storage/inboxStore";
 import { taskStopsCommand } from "../tasks/taskStops";
 import { TIMELINE_CAP } from "../tasks/timelineCompaction";
 import { RENEWAL_LIMIT } from "./crewRenewals";
@@ -409,4 +409,20 @@ it.each([
   expect(retry.includes(PROVIDER_FAILED_RETRY_LINE)).toBe(read);
   await endTurn(fresh, taskId, "The logs are read.");
   expect(inbox.allFor(taskId)).toEqual([]);
+});
+
+// Main's rule for an answer task (docs/task-capture.md, "How a message ends"): a question
+// its crewmate read holds the task while that crewmate still works on it.
+it("keeps a question it read open while the fresh conversation works on it", async () => {
+  const { first, fresh, taskId, ask, inbox } = await started();
+  inbox.enqueue(taskId, "Does the second log use the same format?", undefined, FROM_FIRSTMATE);
+  await endTurn(first, taskId, "First part read.");
+  await vi.waitFor(() => expect(first.promptCalls).toHaveLength(2));
+  await ask(HANDOFF);
+  await endTurn(first, taskId, "handing off");
+  await vi.waitFor(() => expect(fresh.promptCalls).toHaveLength(1));
+  expect(inbox.readQuestions.of(taskId)).toHaveLength(1);
+
+  await endTurn(fresh, taskId, "The second log uses the same format.");
+  await vi.waitFor(() => expect(inbox.readQuestions.of(taskId)).toEqual([]));
 });

@@ -1358,7 +1358,13 @@ export class CrewTurns {
       const reportEventId = recordEnd();
       let noted: number[] = [];
       if (!providerError && !cutByUpdate && !cut)
-        noteQuestionsRead(this.core, task.id, consumed, paused !== undefined && !report);
+        noteQuestionsRead(
+          this.core,
+          task.id,
+          consumed,
+          // A fresh conversation goes on with what this turn read, whether or not it reported.
+          (paused !== undefined && !report) || (renewing && !turnError),
+        );
       if (!providerError && !cutByUpdate && !cut && consumed.length) {
         // The ordered remote event lane supplies the same completed-turn
         // boundary. An interrupted, paused or failed turn proves no miss.
