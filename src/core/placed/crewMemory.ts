@@ -29,7 +29,12 @@ import { hostEnv } from "../hostEnv";
  *   crew at 90% of its ceiling, and a task's programs stalled on memory for at
  *   least `HELD_STALL_US` of the look's interval (`memory.pressure`). A task
  *   is told once per stretch of holding, and again only after `HELD_QUIET_MS`
- *   without it.
+ *   without it. A kernel without pressure figures leaves a task's group no
+ *   `memory.pressure` file (#3106). There the task's sign is file pages it
+ *   reads again (`workingset_refault_file`), kept up over several looks that
+ *   each counted new `high` events, so one burst of rereads tells nothing.
+ *   A look that cannot read a count starts those looks again, and the quiet
+ *   before a new hold ends at the first of them, not at the one that tells it.
  * - Stopped by systemd-oomd: where it watches the person's systemd for memory
  *   pressure (Ubuntu's default), it stops a whole scope without the kernel
  *   counting an `oom_kill` anywhere (#759). Its one trace is a line in the
@@ -40,6 +45,14 @@ import { hostEnv } from "../hostEnv";
 export const CREW_MEMORY_INTERVAL_MS = 5_000;
 /** A task stalled on memory for at least this long within one look is held. */
 export const HELD_STALL_US = 500_000;
+/**
+ * File pages read again a second that count as held, where there is no
+ * `memory.pressure`. Chosen, not measured: the held task of #3106 averaged
+ * about 580,000.
+ */
+export const HELD_REREAD_MIN_PAGES_PER_S = 1_000;
+/** How many looks in a row must reach that rate, so one burst of rereads is not a hold. */
+export const HELD_REREAD_MIN_LOOKS = 3;
 /** How long a task goes without being held before a new hold is news again. */
 export const HELD_QUIET_MS = 120_000;
 /** How long an event stays in the readings, so a home that missed a few still reads it. */
@@ -76,7 +89,7 @@ const localFiles: CrewFiles = {
   },
 };
 
-/** One counter from a `memory.events` file; 0 when absent. */
+/** One counter from a `memory.events` or `memory.stat` file; 0 when absent. */
 export function memoryEvent(text: string | undefined, name: string): number {
   const match = text?.match(new RegExp(`^${name} (\\d+)$`, "m"));
   return match ? Number(match[1]) : 0;
@@ -93,7 +106,19 @@ const wholeNumber = (text: string | undefined): number => {
   return Number.isFinite(value) && value >= 0 ? value : 0;
 };
 
-type TaskLook = { kills: number; stalled: number; memory: number };
+type TaskLook = {
+  kills: number;
+  memory: number;
+  at: number;
+  /** Absent where the group has no `memory.pressure`, which is not a stall of zero. */
+  stalled?: number;
+  /** Read only where `stalled` is absent. */
+  reread?: number;
+  /** Looks in a row, ending at this one, that reread fast enough while the crew was held. */
+  rereadLooks: number;
+  /** When the first of those looks was taken. */
+  rereadSince?: number;
+};
 type Kept = CrewMemoryEvent & { at: number };
 
 export class CrewMemory {
@@ -183,18 +208,42 @@ export class CrewMemory {
       );
       scopes.set(program.unit, { program, kills, memory });
     }
-    const high = memoryEvent(read(join(groups.crewFolder, "memory.events")), "high");
-    const crewHeld = this.crewHigh !== undefined && high > this.crewHigh;
+    const crewEvents = read(join(groups.crewFolder, "memory.events"));
+    // Unread is not zero: a zero kept here would make the next reading look like new events.
+    const high = crewEvents === undefined ? undefined : memoryEvent(crewEvents, "high");
+    const crewHeld = high !== undefined && this.crewHigh !== undefined && high > this.crewHigh;
     this.crewHigh = high;
     for (const name of this.files.folders(groups.crewFolder)) {
       if (!name.endsWith(".slice")) continue;
       const folder = join(groups.crewFolder, name);
+      const before = this.slices.get(name);
+      const pressure = read(join(folder, "memory.pressure"));
       const look: TaskLook = {
         kills: memoryEvent(read(join(folder, "memory.events")), "oom_kill"),
-        stalled: stalledUs(read(join(folder, "memory.pressure"))),
         memory: wholeNumber(read(join(folder, "memory.current"))),
+        at: now,
+        rereadLooks: 0,
       };
-      const before = this.slices.get(name);
+      let held: boolean;
+      // When the hold this look shows began, which the quiet before it is measured to.
+      let heldSince = now;
+      if (pressure === undefined) {
+        const stat = read(join(folder, "memory.stat"));
+        if (stat !== undefined) look.reread = memoryEvent(stat, "workingset_refault_file");
+        const perSecond =
+          look.reread === undefined || before?.reread === undefined
+            ? 0
+            : ((look.reread - before.reread) * 1000) / (now - before.at);
+        if (crewHeld && perSecond >= HELD_REREAD_MIN_PAGES_PER_S) {
+          look.rereadLooks = (before?.rereadLooks ?? 0) + 1;
+          look.rereadSince = before?.rereadSince ?? now;
+          heldSince = look.rereadSince;
+        }
+        held = look.rereadLooks >= HELD_REREAD_MIN_LOOKS;
+      } else {
+        look.stalled = stalledUs(pressure);
+        held = crewHeld && look.stalled - (before?.stalled ?? look.stalled) >= HELD_STALL_US;
+      }
       this.slices.set(name, look);
       // The person's systemd keeps an emptied task slice and its counts until
       // they log out, so every slice is read from the first look on, its task
@@ -227,10 +276,9 @@ export class CrewMemory {
           ceilingBytes: groups.ceilingBytes,
         });
       }
-      const stall = before ? look.stalled - before.stalled : 0;
-      if (crewHeld && stall >= HELD_STALL_US) {
+      if (held) {
         const quietSince = this.heldUntil.get(owner);
-        if (quietSince === undefined || now - quietSince > HELD_QUIET_MS) {
+        if (quietSince === undefined || heldSince - quietSince > HELD_QUIET_MS) {
           const named = largest(
             own.filter((program) => scopes.has(program.unit)),
             (program) => scopes.get(program.unit)?.memory ?? 0,

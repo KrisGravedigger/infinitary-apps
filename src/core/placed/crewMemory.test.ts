@@ -268,6 +268,119 @@ describe("the crew's memory watch", () => {
     expect(kept).toEqual([]);
   });
 
+  // #3106: an OrbStack container without PSI, where a task's group has no `memory.pressure`.
+  // The rate is the issue's measured task, about 580,000 file pages read again a second.
+  const stat = (refaulted: number) =>
+    `anon 126156800\nfile 262144\nworkingset_refault_anon 0\nworkingset_refault_file ${refaulted}\n`;
+  const PER_LOOK = 580_000 * 5;
+
+  /** Tasks whose groups hold programs; `look` moves five seconds on, with new `high` events. */
+  function crew(owners: string[], pressureFile: boolean) {
+    const programs = owners.map((owner) => ({
+      owner,
+      program: `${owner} check`,
+      unit: `infinitary-task-${owner}-a1b2c3d4`,
+      started: 0,
+    }));
+    const lab = watch(programs);
+    const refaulted = new Map(owners.map((owner) => [owner, 0]));
+    let high = 0;
+    /** `unread` names a file this look cannot read, the crew's `memory.events` or a task's `memory.stat`. */
+    const look = async (
+      reread: Record<string, number> = {},
+      unread?: "crew events" | "task stat",
+    ) => {
+      high += 1000;
+      lab.files.set(`${CREW}/memory.events`, events(high));
+      if (unread === "crew events") lab.files.delete(`${CREW}/memory.events`);
+      for (const { owner, unit } of programs) {
+        const task = `${CREW}/infinitary-crew-${owner}.slice`;
+        refaulted.set(owner, (refaulted.get(owner) ?? 0) + (reread[owner] ?? 0));
+        lab.files.set(`${task}/memory.events`, events(0));
+        lab.files.set(`${task}/memory.stat`, stat(refaulted.get(owner) ?? 0));
+        if (unread === "task stat") lab.files.delete(`${task}/memory.stat`);
+        if (pressureFile) lab.files.set(`${task}/memory.pressure`, pressure("0.00", 0));
+        lab.files.set(`${task}/memory.current`, "600059904\n");
+        lab.files.set(`${task}/${unit}.scope/memory.events`, events(0));
+        lab.files.set(`${task}/${unit}.scope/memory.current`, "599797760\n");
+      }
+      await lab.memory.look();
+      lab.clock.now += 5_000;
+    };
+    return { ...lab, look };
+  }
+
+  it("tells a task without memory.pressure that is held once it keeps reading its files again", async () => {
+    const { look, kept } = crew(["fxreread"], false);
+    await look();
+    await look({ fxreread: PER_LOOK });
+    await look({ fxreread: PER_LOOK });
+    expect(kept).toEqual([]);
+    await look({ fxreread: PER_LOOK });
+    expect(kept).toEqual([
+      expect.objectContaining({ taskId: "fxreread", kind: "held", program: "fxreread check" }),
+    ]);
+    // Still held: the same stretch, nothing new.
+    await look({ fxreread: PER_LOOK });
+    expect(kept).toHaveLength(1);
+  });
+
+  it("goes by memory.pressure alone where the file is there, even at a zero stall", async () => {
+    const { look, kept } = crew(["fxpsi"], true);
+    for (let i = 0; i < 5; i++) await look({ fxpsi: PER_LOOK });
+    expect(kept).toEqual([]);
+  });
+
+  it("tells nothing for one burst of rereads", async () => {
+    const { look, kept } = crew(["fxburst"], false);
+    await look();
+    await look({ fxburst: PER_LOOK });
+    await look({ fxburst: PER_LOOK });
+    await look();
+    await look({ fxburst: PER_LOOK });
+    await look({ fxburst: PER_LOOK });
+    await look();
+    expect(kept).toEqual([]);
+  });
+
+  it("tells only the task that rereads, not the one beside it that is not slowed", async () => {
+    const { look, kept } = crew(["fxreread", "fxquiet"], false);
+    for (let i = 0; i < 5; i++) await look({ fxreread: PER_LOOK, fxquiet: 100 });
+    expect(kept).toEqual([expect.objectContaining({ taskId: "fxreread", kind: "held" })]);
+  });
+
+  it.each(["task stat", "crew events"] as const)(
+    "starts the looks in a row again after a look that cannot read the %s",
+    async (unread) => {
+      const { look, kept } = crew(["fxgap"], false);
+      await look();
+      await look({ fxgap: PER_LOOK });
+      await look({ fxgap: PER_LOOK });
+      await look({ fxgap: PER_LOOK }, unread);
+      // The first look back has nothing to compare with; three more are needed after it.
+      for (let i = 0; i < 3; i++) await look({ fxgap: PER_LOOK });
+      expect(kept).toEqual([]);
+      await look({ fxgap: PER_LOOK });
+      expect(kept).toHaveLength(1);
+    },
+  );
+
+  // A new stretch starts with its first fast look, not with the third that confirms it.
+  it.each([
+    { idle: 22, told: 1 },
+    { idle: 25, told: 2 },
+  ])(
+    "counts the quiet before a new hold to its first look: $idle idle looks",
+    async ({ idle, told }) => {
+      const { look, kept } = crew(["fxquietly"], false);
+      await look();
+      for (let i = 0; i < 3; i++) await look({ fxquietly: PER_LOOK });
+      for (let i = 0; i < idle; i++) await look();
+      for (let i = 0; i < 3; i++) await look({ fxquietly: PER_LOOK });
+      expect(kept).toHaveLength(told);
+    },
+  );
+
   it("reads the units systemd-oomd stopped from the person's journal", () => {
     // `journalctl --user --output=json MESSAGE_ID=…` from the VM, fields trimmed.
     const journal = [
