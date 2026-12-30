@@ -29,10 +29,12 @@ import { hostEnv } from "../hostEnv";
  *   crew at 90% of its ceiling, and a task's programs stalled on memory for at
  *   least `HELD_STALL_US` of the look's interval (`memory.pressure`). A task
  *   is told once per stretch of holding, and again only after `HELD_QUIET_MS`
- *   without it. A kernel without pressure figures leaves a task's group no
- *   `memory.pressure` file (#3106). There the task's sign is file pages it
- *   reads again (`workingset_refault_file`), kept up over several looks that
- *   each counted new `high` events, so one burst of rereads tells nothing.
+ *   without it. Where a task's group has no `memory.pressure` file (#3106),
+ *   the task's sign is file pages it reads again (`workingset_refault_file`),
+ *   kept up over several looks that each counted new `high` events, so one
+ *   burst of rereads tells nothing. A kernel before 6.1 with pressure figures
+ *   built in but switched off keeps the file and fails every read of it; a
+ *   task there is still told nothing.
  *   A look that cannot read a count starts those looks again, and the quiet
  *   before a new hold ends at the first of them, not at the one that tells it.
  * - Stopped by systemd-oomd: where it watches the person's systemd for memory
@@ -238,7 +240,7 @@ export class CrewMemory {
       let held = false;
       // When the hold this look shows began, which the quiet before it is measured to.
       let heldSince = now;
-      // Only a kernel without the file gets the second sign: a read that fails says nothing.
+      // Only a group without the file gets the second sign: a read that fails says nothing.
       if (pressure === undefined && this.files.absent(pressureFile)) {
         const stat = read(join(folder, "memory.stat"));
         if (stat !== undefined) look.reread = memoryEvent(stat, "workingset_refault_file");

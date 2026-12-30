@@ -5,7 +5,7 @@
       "kind": "fix",
       "area": "devices",
       "title": "A crewmate hears it is slowed on Linux without memory pressure figures",
-      "body": "Some Linux computers, such as some containers, keep no memory pressure figures. There, a crewmate whose programs the system held at the memory limit was told nothing and could wait for hours. Infinitary now also tells it when its programs keep reading the same files again while held. It stops and limits nothing.",
+      "body": "Some Linux computers, such as some containers, have no memory pressure file. There, a crewmate whose programs the system held at the memory limit was told nothing and could wait for hours. Infinitary now also tells it when its programs keep reading the same files again while held. It stops and limits nothing.",
       "picture": {
         "dark": "linux-held-notice-without-pressure-file-dark.webp",
         "light": "linux-held-notice-without-pressure-file-light.webp",
