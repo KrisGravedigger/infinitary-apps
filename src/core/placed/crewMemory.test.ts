@@ -34,9 +34,11 @@ function watch(programs: CrewProgram[], oomd: string[] = []) {
   const clock = { now: 1_000_000 };
   const kept: unknown[] = [];
   const asked: string[][] = [];
+  /** Files that are there and fail every read. */
+  const unreadable = new Set<string>();
   const memory = new CrewMemory({
     files: {
-      read: (path) => files.get(path),
+      read: (path) => (unreadable.has(path) ? undefined : files.get(path)),
       absent: (path) => !files.has(path),
       folders: (path) =>
         path === CREW
@@ -59,7 +61,7 @@ function watch(programs: CrewProgram[], oomd: string[] = []) {
     },
     onEvent: (event) => kept.push(event),
   });
-  return { memory, files, clock, kept, asked };
+  return { memory, files, unreadable, clock, kept, asked };
 }
 
 describe("the crew's memory watch", () => {
@@ -271,6 +273,41 @@ describe("the crew's memory watch", () => {
     await memory.look();
     expect(kept).toEqual([]);
   });
+
+  // #3106: a computer that has `memory.pressure` must hear nothing it was not slowed by. After a
+  // failed read the running total is neither a new stall nor new `high` events.
+  it.each(["the task's memory.pressure", "the crew's memory.events"] as const)(
+    "takes no running total for new after a failed read of %s",
+    async (failing) => {
+      const program = {
+        owner: "fxfail",
+        program: "fxfail check",
+        unit: "infinitary-task-fxfail-a1b2c3d4",
+        started: 0,
+      };
+      const { memory, files, unreadable, clock, kept } = watch([program]);
+      const task = `${CREW}/infinitary-crew-fxfail.slice`;
+      const file =
+        failing === "the crew's memory.events"
+          ? `${CREW}/memory.events`
+          : `${task}/memory.pressure`;
+      const look = async (high: number, stalled: number) => {
+        files.set(`${CREW}/memory.events`, events(high));
+        files.set(`${task}/memory.pressure`, pressure("0.00", stalled));
+        files.set(`${task}/${program.unit}.scope/memory.events`, events(0));
+        await memory.look();
+        clock.now += 5_000;
+      };
+      const crew = failing === "the crew's memory.events";
+      await look(1000, 9_000_000);
+      unreadable.add(file);
+      await look(crew ? 1000 : 2000, 9_000_000);
+      unreadable.delete(file);
+      // Only the count that was not read stays where it was; the other one moves.
+      await look(crew ? 1000 : 3000, crew ? 9_600_000 : 9_000_000);
+      expect(kept).toEqual([]);
+    },
+  );
 
   // #3106: an OrbStack container without PSI, where a task's group has no `memory.pressure`.
   // The rate is the issue's measured task, about 580,000 file pages read again a second.
