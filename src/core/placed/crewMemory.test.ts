@@ -319,7 +319,7 @@ describe("the crew's memory watch", () => {
     `anon 126156800\nfile 262144\nworkingset_refault_anon 0\nworkingset_refault_file ${refaulted}\n`;
   const PER_LOOK = 580_000 * 5;
 
-  /** Tasks whose groups hold programs; `look` moves five seconds on, with new `high` events. */
+  /** Tasks whose groups hold programs; `look` moves five seconds on, with new `high` events unless told otherwise. */
   function crew(owners: string[], pressureFile: boolean) {
     const programs = owners.map((owner) => ({
       owner,
@@ -330,16 +330,19 @@ describe("the crew's memory watch", () => {
     const lab = watch(programs);
     const refaulted = new Map(owners.map((owner) => [owner, 0]));
     let high = 0;
+    let max = 0;
     /**
      * `unread` names a file this look cannot read, the crew's `memory.events` or a task's `memory.stat`.
-     * "no new high" leaves the crew's `high` count where the last look read it.
+     * "no new high" leaves the crew's `high` count where the last look read it,
+     * and "only new max" raises its `max` count instead.
      */
     const look = async (
       reread: Record<string, number> = {},
-      unread?: "crew events" | "task stat" | "no new high",
+      unread?: "crew events" | "task stat" | "no new high" | "only new max",
     ) => {
-      if (unread !== "no new high") high += 1000;
-      lab.files.set(`${CREW}/memory.events`, events(high));
+      if (unread === "only new max") max += 1000;
+      else if (unread !== "no new high") high += 1000;
+      lab.files.set(`${CREW}/memory.events`, events(high, 0, max));
       if (unread === "crew events") lab.files.delete(`${CREW}/memory.events`);
       for (const { owner, unit } of programs) {
         const task = `${CREW}/infinitary-crew-${owner}.slice`;
@@ -377,6 +380,16 @@ describe("the crew's memory watch", () => {
     // Still held: the same stretch, nothing new.
     await look({ fxreread: PER_LOOK });
     expect(kept).toHaveLength(1);
+  });
+
+  // #3106: the kernel also holds a crew at its ceiling, where only `max` rises.
+  it("tells a held task from new max events alone", async () => {
+    const { look, kept } = crew(["fxmax"], false);
+    await look();
+    for (let i = 0; i < 2; i++) await look({ fxmax: PER_LOOK }, "only new max");
+    expect(kept).toEqual([]);
+    await look({ fxmax: PER_LOOK }, "only new max");
+    expect(kept).toEqual([expect.objectContaining({ taskId: "fxmax", kind: "held" })]);
   });
 
   it("goes by memory.pressure alone where the file is there, even at a zero stall", async () => {
