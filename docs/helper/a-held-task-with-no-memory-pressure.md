@@ -2,7 +2,7 @@
 
 Where a task's group has no `memory.pressure` file, as on some containers,
 the held notice (`docs/helper.md`, "Task programs in groups of their own") takes the task's sign from its `workingset_refault_file` in `memory.stat`:
-at least 5,000 file pages a second read again (about 20 MB/s with 4 KiB pages), in three looks in a row that each counted new `high` events.
+at least 5,000 file pages a second read again (about 20 MB/s with 4 KiB pages), in three looks in a row that each counted new `high` or `max` events.
 A look that cannot read either count starts the three again, and the quiet before a new hold is measured to the first of them.
 Both numbers are chosen, not measured.
 On Linux without swap, three held runs of this project's unit tests and lint kept up about 48,800 pages a second.
