@@ -38,8 +38,7 @@ function watch(programs: CrewProgram[], oomd: string[] = []) {
   const unreadable = new Set<string>();
   const memory = new CrewMemory({
     files: {
-      read: (path) => (unreadable.has(path) ? undefined : files.get(path)),
-      absent: (path) => !files.has(path),
+      read: (path) => (unreadable.has(path) ? undefined : (files.get(path) ?? null)),
       folders: (path) =>
         path === CREW
           ? [

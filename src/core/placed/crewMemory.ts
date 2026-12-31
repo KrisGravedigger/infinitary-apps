@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CrewMemoryEvent } from "@shared/load";
 import {
@@ -70,9 +70,8 @@ export const OOMD_KILL_MESSAGE = "d989611b15e44c9dbf31e3c81256e4ed";
 export const CREW_EVENTS_MAX = 200;
 
 export type CrewFiles = {
-  read: (path: string) => string | undefined;
-  /** Whether no file is there at all; false where one is and only reading it fails. */
-  absent: (path: string) => boolean;
+  /** The file's text; null where no file is there, undefined where one is and reading it fails. */
+  read: (path: string) => string | null | undefined;
   /** The folder names directly inside `path`; empty when it cannot be read. */
   folders: (path: string) => string[];
 };
@@ -81,16 +80,8 @@ const localFiles: CrewFiles = {
   read: (path) => {
     try {
       return readFileSync(path, "utf8");
-    } catch {
-      return undefined;
-    }
-  },
-  absent: (path) => {
-    try {
-      statSync(path);
-      return false;
     } catch (error) {
-      return (error as NodeJS.ErrnoException).code === "ENOENT";
+      return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : undefined;
     }
   },
   folders: (path) => {
@@ -207,7 +198,7 @@ export class CrewMemory {
       this.lastRefresh = now;
       void (this.options.refresh ?? refreshCrewCeiling)();
     }
-    const { read } = this.files;
+    const read = (path: string) => this.files.read(path) ?? undefined;
     const launched = (this.options.programs ?? crewPrograms)();
     // Each program's own scope, before its task's slice is read.
     const scopes = new Map<string, { program: CrewProgram; kills: number; memory: number }>();
@@ -232,8 +223,7 @@ export class CrewMemory {
       if (!name.endsWith(".slice")) continue;
       const folder = join(groups.crewFolder, name);
       const before = this.slices.get(name);
-      const pressureFile = join(folder, "memory.pressure");
-      const pressure = read(pressureFile);
+      const pressure = this.files.read(join(folder, "memory.pressure"));
       const look: TaskLook = {
         kills: memoryEvent(read(join(folder, "memory.events")), "oom_kill"),
         memory: wholeNumber(read(join(folder, "memory.current"))),
@@ -244,7 +234,7 @@ export class CrewMemory {
       // When the hold this look shows began, which the quiet before it is measured to.
       let heldSince = now;
       // Only a group without the file gets the second sign: a read that fails says nothing.
-      if (pressure === undefined && this.files.absent(pressureFile)) {
+      if (pressure === null) {
         const stat = read(join(folder, "memory.stat"));
         if (stat !== undefined) look.reread = memoryEvent(stat, "workingset_refault_file");
         const perSecond =
