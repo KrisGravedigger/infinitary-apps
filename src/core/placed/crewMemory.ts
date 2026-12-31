@@ -49,10 +49,12 @@ export const CREW_MEMORY_INTERVAL_MS = 5_000;
 export const HELD_STALL_US = 500_000;
 /**
  * File pages read again a second that count as held, where there is no
- * `memory.pressure`. Chosen, not measured: the held task of #3106 averaged
- * about 580,000.
+ * `memory.pressure`. Chosen, not measured. On Linux without swap, three held runs
+ * of this project's unit tests and lint kept up about 48,800. Four runs of them
+ * that finished normally kept up 15 at most, but none counted new `high` events
+ * three looks in a row, so what a healthy run reads again while held is not known.
  */
-export const HELD_REREAD_MIN_PAGES_PER_S = 1_000;
+export const HELD_REREAD_MIN_PAGES_PER_S = 5_000;
 /** How many looks in a row must reach that rate, so one burst of rereads is not a hold. */
 export const HELD_REREAD_MIN_LOOKS = 3;
 /** How long a task goes without being held before a new hold is news again. */
