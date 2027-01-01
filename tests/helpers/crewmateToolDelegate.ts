@@ -89,6 +89,8 @@ export function crewmateToolDelegate(): Required<
       calls.push({ callback: "onReadConversation", input });
       return { rounds: [], more: false };
     },
+    // As a home without `read-tasks.md` answers, so a read reaches `onQueryTasks`.
+    onReadTasks: () => undefined,
     onQueryTasks: (input) => {
       calls.push({ callback: "onQueryTasks", input });
       return { rows: [], total: 0 };
