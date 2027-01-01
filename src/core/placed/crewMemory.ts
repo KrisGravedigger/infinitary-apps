@@ -1,9 +1,8 @@
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { CrewMemoryEvent } from "@shared/load";
 import {
-  CGROUP_ROOT,
   type CrewGroups,
   type CrewProgram,
   crewGroups,
@@ -11,6 +10,7 @@ import {
   crewPrograms,
   endLift,
   forgetCrewProgram,
+  groupLevels,
   liftCrew,
   ownerWord,
   refreshCrewCeiling,
@@ -145,17 +145,20 @@ const wholeNumber = (text: string | undefined): number => {
 };
 
 /**
- * The lowest `memory.swap.max` on the way from the cgroup root down to `folder`.
- * A container that forbids swap says so only there, while `SwapFree` and the
- * crew's allowance still show room. A missing file or `max` limits nothing.
+ * The least swap any group from the cgroup root down to `folder` still allows:
+ * its limit less what everything in it has swapped. A container that forbids
+ * swap, or whose other programs used it up, says so only there, while `SwapFree`
+ * and the crew's allowance still show room. A missing file or `max` limits nothing.
  */
-function lowestSwapMax(folder: string, read: CrewFiles["read"]): number {
-  let lowest = Number.POSITIVE_INFINITY;
-  for (let at = folder; at.startsWith(CGROUP_ROOT); at = dirname(at)) {
-    const max = read(join(at, "memory.swap.max"))?.trim();
-    if (max && /^\d+$/.test(max)) lowest = Math.min(lowest, Number(max));
+function swapAllowed(folder: string, read: CrewFiles["read"]): number {
+  let least = Number.POSITIVE_INFINITY;
+  for (const level of groupLevels(folder)) {
+    const max = read(join(level, "memory.swap.max"))?.trim();
+    if (!max || !/^\d+$/.test(max)) continue;
+    const used = wholeNumber(read(join(level, "memory.swap.current")));
+    least = Math.min(least, Number(max) - used);
   }
-  return lowest;
+  return least;
 }
 
 type TaskLook = { kills: number; stalled: number; memory: number };
@@ -439,10 +442,11 @@ export class CrewMemory {
     const others = Math.floor(lastTenth / 2);
     const swapped = wholeNumber(read(join(groups.crewFolder, "memory.swap.current")));
     // The whole computer's swap can run out before the crew's share of it, or be none at all,
-    // and a limit above the crew slice can allow the crew less than that share.
+    // and a limit above the crew slice can leave the crew less than that share.
     const free = read("/proc/meminfo")?.match(/^SwapFree:\s+(\d+) kB$/m)?.[1];
     const swapLeft = Math.min(
-      Math.min(groups.swapMaxBytes, lowestSwapMax(groups.crewFolder, read)) - swapped,
+      groups.swapMaxBytes - swapped,
+      swapAllowed(groups.crewFolder, read),
       free === undefined ? Number.POSITIVE_INFINITY : Number(free) * 1024,
     );
     const left = groups.ceilingBytes - wholeNumber(read(join(groups.crewFolder, "memory.current")));

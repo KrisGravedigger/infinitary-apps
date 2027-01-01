@@ -14,7 +14,8 @@ every task's program code dropped and read again.
   so a heavy task that keeps stalling can meet this sign, and be limited, while every other task sleeps.
   The other is sustained rereading of evicted files (`workingset_refault_file` in `memory.stat`, at least 1,000 pages per second between each pair of readings).
   This counts only with less than 5% of the ceiling in droppable files and kernel caches at every look and at most a fifth of swap free.
-  The crew's share of swap counts as no larger than the lowest `memory.swap.max` from the crew slice up to the cgroup root, so a container that forbids swap has none free.
+  Each group from the crew slice up to the cgroup root that has a `memory.swap.max` also counts: it leaves that limit less what everything in it has swapped, so a container that forbids swap has none free.
+  The least of what is left is judged against a fifth of the crew's own share.
   After a lift, pages coming back from swap can leave programs competing for the last few pages at the ceiling.
   Then less than 5% of the ceiling free also counts in place of tight swap.
   Each sees what the other misses.
@@ -73,6 +74,6 @@ every task's program code dropped and read again.
   The rereading sign works there too, including on a computer with no swap, if the kernel supplies that counter.
   It also works in a container there whose own limit forbids swap.
   Left out is a freeze there that rereads too little for that sign: where everything stands still, only the stall sign could see it.
-  A crewmate then does not hear that its programs are slowed, only that one was stopped.
+  A crewmate on any such kernel does not hear that its programs are slowed, only that one was stopped.
 
 `src/core/placed/crewMemory.test.ts` replays a real kernel's readings through the watch, and `src/core/crewGroups.test.ts` holds the order the limits are set in.
