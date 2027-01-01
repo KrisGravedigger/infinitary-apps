@@ -1220,6 +1220,11 @@ A crewmate asks for a fresh conversation in its task with `renew_conversation` a
 The prompt gives `infinitary-task-axi renew` no line, since only a crewmate asked for a fresh conversation calls it; `infinitary-task-axi --help` lists it.
 The ask waits for the turn to end: a session with a safe stop is stopped once its running calls finish, and any other is left to end by itself, never aborted.
 It lasts for that turn alone: an end that is failed, cut, paused or interrupted drops it, as does a background command the client started meanwhile, and the earlier conversation goes on.
+Context recovery takes priority:
+when the provider fails that turn at the context limit,
+a refused summary included,
+the ask is dropped and not counted,
+and a conversation that recovery opens does not hold the handoff.
 While it waits, nothing is steered into the running turn: a message stays on the lane for the conversation that goes on.
 The new conversation is told why, then the handoff word for word, the brief, the current list and policies, and the waiting messages; the earlier one is kept.
 An ask is refused while the working copy cannot be read,

@@ -88,6 +88,8 @@ it("opens one fresh conversation from the handoff once the turn ends", async () 
   const brief = tasks.servedBrief(briefed!);
   expect(brief).toContain("Goal: read every log part");
   expect(told.split(brief)).toHaveLength(2);
+  // Once in the brief, once restated as it stands now.
+  expect(told.split("Goal: read every log part and report")).toHaveLength(3);
   expect(told.indexOf(brief)).toBeLessThan(told.indexOf("Your task's goal"));
   expect(told).toContain("it grants no consent");
   expect(told.indexOf(HANDOFF)).toBeLessThan(told.indexOf("Goal: read every log part"));
