@@ -84,7 +84,11 @@ it("opens one fresh conversation from the handoff once the turn ends", async () 
   expect(first.dispose).toHaveBeenCalled();
   const told = fresh.promptCalls[0] ?? "";
   expect(told.split(HANDOFF)).toHaveLength(2);
-  expect(told.split("Goal: read every log part and report")).toHaveLength(2);
+  const briefed = tasks.timeline(taskId).findLast((event) => event.kind === "briefed");
+  const brief = tasks.servedBrief(briefed!);
+  expect(brief).toContain("Goal: read every log part");
+  expect(told.split(brief)).toHaveLength(2);
+  expect(told.indexOf(brief)).toBeLessThan(told.indexOf("Your task's goal"));
   expect(told).toContain("it grants no consent");
   expect(told.indexOf(HANDOFF)).toBeLessThan(told.indexOf("Goal: read every log part"));
   // The words that closed the old conversation are no report.
@@ -425,4 +429,28 @@ it("keeps a question it read open while the fresh conversation works on it", asy
 
   await endTurn(fresh, taskId, "The second log uses the same format.");
   await vi.waitFor(() => expect(inbox.readQuestions.of(taskId)).toEqual([]));
+});
+
+// Main goes on in a fresh conversation when a provider refuses to summarize one (outside
+// issues #2815 and #3701); an ask accepted in that same turn must not renew it again (#547).
+it("renews once when the provider refuses to summarize the turn that asked", async () => {
+  const { first, fresh, taskId, ask, sessionSpecs, tasks } = await started();
+  expect(await ask(HANDOFF)).toContain("Accepted");
+  first.emit({
+    type: "turn_failed",
+    taskId,
+    error: "The provider refused to summarize this conversation, so it ends here.",
+    contextOverflow: true,
+    summaryRefused: true,
+  });
+  first.emit({ type: "turn_end", taskId });
+  first.finishPrompt();
+
+  await vi.waitFor(() => expect(fresh.promptCalls).toHaveLength(1));
+  expect(fresh.promptCalls[0]).toContain("refused to summarize your earlier conversation");
+  expect(fresh.promptCalls[0]).not.toContain(HANDOFF);
+  await endTurn(fresh, taskId, "read");
+  await tick();
+  expect(sessionSpecs).toHaveLength(2);
+  expect(tasks.timeline(taskId).filter((event) => event.data?.renewal)).toHaveLength(0);
 });
