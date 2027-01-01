@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { CrewMemoryEvent } from "@shared/load";
 import {
+  CGROUP_ROOT,
   type CrewGroups,
   type CrewProgram,
   crewGroups,
@@ -142,6 +143,20 @@ const wholeNumber = (text: string | undefined): number => {
   const value = Number(text?.trim());
   return Number.isFinite(value) && value >= 0 ? value : 0;
 };
+
+/**
+ * The lowest `memory.swap.max` on the way from the cgroup root down to `folder`.
+ * A container that forbids swap says so only there, while `SwapFree` and the
+ * crew's allowance still show room. A missing file or `max` limits nothing.
+ */
+function lowestSwapMax(folder: string, read: CrewFiles["read"]): number {
+  let lowest = Number.POSITIVE_INFINITY;
+  for (let at = folder; at.startsWith(CGROUP_ROOT); at = dirname(at)) {
+    const max = read(join(at, "memory.swap.max"))?.trim();
+    if (max && /^\d+$/.test(max)) lowest = Math.min(lowest, Number(max));
+  }
+  return lowest;
+}
 
 type TaskLook = { kills: number; stalled: number; memory: number };
 type Kept = CrewMemoryEvent & { at: number };
@@ -423,10 +438,11 @@ export class CrewMemory {
     }
     const others = Math.floor(lastTenth / 2);
     const swapped = wholeNumber(read(join(groups.crewFolder, "memory.swap.current")));
-    // The whole computer's swap can run out before the crew's share of it, or be none at all.
+    // The whole computer's swap can run out before the crew's share of it, or be none at all,
+    // and a limit above the crew slice can allow the crew less than that share.
     const free = read("/proc/meminfo")?.match(/^SwapFree:\s+(\d+) kB$/m)?.[1];
     const swapLeft = Math.min(
-      groups.swapMaxBytes - swapped,
+      Math.min(groups.swapMaxBytes, lowestSwapMax(groups.crewFolder, read)) - swapped,
       free === undefined ? Number.POSITIVE_INFINITY : Number(free) * 1024,
     );
     const left = groups.ceilingBytes - wholeNumber(read(join(groups.crewFolder, "memory.current")));

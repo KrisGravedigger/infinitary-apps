@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type CrewGroups, type CrewProgram, resetCrewGroups, startCrewGroups } from "../crewGroups";
 import { CrewMemory, HELD_QUIET_MS, oomdStoppedUnits } from "./crewMemory";
@@ -321,6 +322,8 @@ describe("a crew the kernel only slows", () => {
       earlierFrom?: number;
       /** What the crew may swap, where that is not the 32 MiB of the recordings. */
       swapMaxBytes?: number;
+      /** `memory.swap.max` at the cgroup root, as a container sets it; the levels below say `max`. */
+      rootSwapMax?: string;
       local?: boolean;
       scenario?: "late task cap" | "crowded" | "only the earlier version's programs";
     } = {},
@@ -330,6 +333,15 @@ describe("a crew the kernel only slows", () => {
     let lifted = options.lifted ?? false;
     const done: unknown[] = [];
     const files = new Map<string, string>();
+    // The levels as the watch joins them, which is not how a Windows test run writes `CREW`.
+    if (options.rootSwapMax !== undefined) {
+      files.set(join("/sys/fs/cgroup", "memory.swap.max"), `${options.rootSwapMax}\n`);
+      for (let at = dirname(CREW); at !== "/sys/fs/cgroup"; at = dirname(at))
+        files.set(join(at, "memory.swap.max"), "max\n");
+      files.set(join(CREW, "memory.swap.max"), `${swapMaxBytes}\n`);
+      // The computer's swap, which the container's programs may not use.
+      files.set("/proc/meminfo", "SwapFree:        7130316 kB\n");
+    }
     let seconds = 0;
     const memory = new CrewMemory({
       files: {
@@ -452,6 +464,45 @@ describe("a crew the kernel only slows", () => {
     expect(await replay(readings, { swapMaxBytes: 67_108_864 })).toEqual([
       { seconds: 37.5, limits: RUN, to: 216_838_963 },
     ]);
+  });
+
+  // #3854: a container can forbid swap, or allow less of it, above the crew slice, while the
+  // crew's allowance and the computer's swap still look free. The recordings' crew could swap
+  // 32 MiB; here that limit sits at the root, under a larger allowance. Where swap is
+  // forbidden, the recorded rereading stands with nothing swapped.
+  it.each([
+    { allows: "no swap", rootSwapMax: "0", swaps: false },
+    { allows: "less swap than the crew's share", rootSwapMax: "33554432", swaps: true },
+  ])(
+    "gives the neighbour room where a level above the crew allows $allows",
+    async ({ rootSwapMax, swaps }) => {
+      const readings = recorded("holding memory beside a wide program").map((reading) =>
+        swaps
+          ? reading
+          : {
+              ...reading,
+              swap: 0,
+              run: { ...reading.run, swap: 0 },
+              other: { ...reading.other, swap: 0 },
+            },
+      );
+      expect(
+        await replay(readings, { pressureOn: false, swapMaxBytes: 134_217_728, rootSwapMax }),
+      ).toEqual([
+        { seconds: 37.5, limits: RUN, to: 244_794_163 },
+        { seconds: 67.5, limits: RUN, to: 220_037_939 },
+      ]);
+    },
+  );
+
+  it("limits nothing on the swap sign where no level limits swap and the share has room", async () => {
+    const done = await replay(recorded("holding memory beside a wide program"), {
+      pressureOn: false,
+      swapMaxBytes: 134_217_728,
+      rootSwapMax: "max",
+    });
+    // The recording's own limit is still taken off; none is set.
+    expect(done).not.toContainEqual(expect.objectContaining({ limits: RUN }));
   });
 
   // A run holding 222 MiB left a neighbour rereading code even after the lift. Its own stall

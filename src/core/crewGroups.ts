@@ -199,7 +199,7 @@ export type CrewHost = {
   ) => Promise<{ ok: boolean; out: string }>;
 };
 
-const CGROUP_ROOT = "/sys/fs/cgroup";
+export const CGROUP_ROOT = "/sys/fs/cgroup";
 
 const localHost = (): CrewHost => ({
   platform: hostPlatform(),
